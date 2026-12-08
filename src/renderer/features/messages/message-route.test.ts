@@ -7,6 +7,7 @@ describe('formatMessageRoute', () => {
       formatMessageRoute({
         isFromMe: true,
         handle: null,
+        contactName: null,
         chatName: 'Olga',
       }),
     ).toBe('me => Olga');
@@ -17,9 +18,21 @@ describe('formatMessageRoute', () => {
       formatMessageRoute({
         isFromMe: false,
         handle: 'Olga',
+        contactName: null,
         chatName: null,
       }),
     ).toBe('Olga => me');
+  });
+
+  it('prefers the contact name over the phone number', () => {
+    expect(
+      formatMessageRoute({
+        isFromMe: false,
+        handle: '+61410729878',
+        contactName: 'Olga Wen',
+        chatName: '+61410729878',
+      }),
+    ).toBe('Olga Wen => me');
   });
 
   it('uses an explicit fallback when the outgoing recipient is unknown', () => {
@@ -27,6 +40,7 @@ describe('formatMessageRoute', () => {
       formatMessageRoute({
         isFromMe: true,
         handle: null,
+        contactName: null,
         chatName: null,
       }),
     ).toBe('me => unknown recipient');

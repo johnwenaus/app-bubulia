@@ -7,6 +7,10 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
 - **App & build**
   - Build with <span style="color: #ffff00">Electron</span> + <span style="color: #ffff00">TypeScript</span>.
   - Use <span style="color: #ffff00">Electron Forge</span> to scaffold, build, and package.
+- **Data**
+  - Use <span style="color: #ffff00">SQLite</span> to read macOS iMessage chat data from `~/Library/Messages/chat.db`.
+  - Reading this database requires the user to grant <span style="color: #ffff00">Full Disk Access</span>; attachments and some content may be stored separately or unavailable.
+- **Permission needed:** macOS blocks access to the iMessage database until the app is granted Full Disk Access.
 - **UI**
   - Use <span style="color: #ffff00">React</span>.
   - Use <span style="color: #ffff00">shadcn/ui</span> with <span style="color: #ffff00">Tailwind CSS</span> for customizable, non-native macOS controls.
@@ -23,7 +27,7 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
   - Use <span style="color: #ffff00">Vitest</span> for unit tests.
 
 ## First feature
-Periodically check iMessage, store all message content locally, support keyword and semantic search, identify family schedule changes, and update the family calendar. Make monitoring frequency and calendar access clear to the user.
+Read all iMessages from the rolling past 24 hours on app startup and every hour while the app is running. Later, store message content locally, support keyword and semantic search, identify family schedule changes, and update the family calendar. Make monitoring frequency and calendar access clear to the user.
 
 ## Later features
 Appointments, job checks, reminders, and email grouping.

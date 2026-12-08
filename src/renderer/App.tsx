@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { IMessageReadResult } from '../shared/contracts/app-api';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { MessagesPage } from './features/messages/MessagesPage';
 import { OverviewPage } from './features/overview/OverviewPage';
@@ -9,6 +10,8 @@ import { APP_SECTIONS } from './navigation';
 
 export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('overview');
+  const [messageResult, setMessageResult] =
+    useState<IMessageReadResult | null>(null);
   const currentSection = APP_SECTIONS.find(
     (section) => section.id === activeSection,
   );
@@ -34,7 +37,12 @@ export function App() {
           {activeSection === 'overview' && (
             <OverviewPage onOpenMessages={() => setActiveSection('messages')} />
           )}
-          {activeSection === 'messages' && <MessagesPage />}
+          {activeSection === 'messages' && (
+            <MessagesPage
+              result={messageResult}
+              onResultChange={setMessageResult}
+            />
+          )}
           {activeSection === 'calendar' && <CalendarPage />}
           {activeSection === 'search' && <SearchPage />}
         </section>

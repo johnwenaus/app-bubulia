@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from 'electron';
 import { registerIpcHandlers } from './ipc/register-handlers';
+import { startIMessageScheduler } from './messages/imessage-scheduler';
 import { createMainWindow } from './windows/create-main-window';
 
 function openMainWindow(): void {
@@ -11,6 +12,8 @@ void app
   .then(() => {
     registerIpcHandlers();
     openMainWindow();
+    const stopIMessageScheduler = startIMessageScheduler();
+    app.once('before-quit', stopIMessageScheduler);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

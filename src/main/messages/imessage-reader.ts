@@ -1,8 +1,19 @@
 import { constants, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import {
+  DatabaseSync,
+  type SQLInputValue,
+  type SQLOutputValue,
+} from 'node:sqlite';
 import type { IMessagePreview, IMessageReadResult } from '../../shared/contracts/app-api';
+import {
+  normalizeContactIdentifier,
+  readContactNames,
+} from './contact-names';
+
+const APPLE_EPOCH_UNIX_SECONDS = 978_307_200;
+const APPLE_EPOCH_UNIX_MILLISECONDS = APPLE_EPOCH_UNIX_SECONDS * 1000;
 
 export function appleDateToUnixMilliseconds(
   date: number | bigint | null,
@@ -14,14 +25,33 @@ export function appleDateToUnixMilliseconds(
   if (typeof date === 'bigint') {
     const milliseconds =
       date > 10_000_000_000_000n
-        ? date / 1_000_000n + 978_307_200_000n
-        : date * 1_000n + 978_307_200_000n;
+        ? date / 1_000_000n + BigInt(APPLE_EPOCH_UNIX_MILLISECONDS)
+        : date * 1_000n + BigInt(APPLE_EPOCH_UNIX_MILLISECONDS);
     return Number(milliseconds);
   }
 
   const seconds = date > 10_000_000_000_000 ? date / 1_000_000_000 : date;
-  return (seconds + 978307200) * 1000;
+  return (seconds + APPLE_EPOCH_UNIX_SECONDS) * 1000;
 }
+
+export function getIMessageSourceId(id: number | bigint): string {
+  return `imessage:${id.toString()}`;
+}
+
+const MESSAGE_SELECT = [
+  'SELECT',
+  'm.ROWID AS id,',
+  'm.text AS text,',
+  'm.is_from_me AS is_from_me,',
+  'm.date AS date,',
+  'h.id AS handle,',
+  'COALESCE(c.display_name, c.chat_identifier) AS chat_name,',
+  'c.chat_identifier AS conversation_id',
+  'FROM message m',
+  'LEFT JOIN handle h ON h.ROWID = m.handle_id',
+  'LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID',
+  'LEFT JOIN chat c ON c.ROWID = cmj.chat_id',
+].join(' ');
 
 function toMessagePreview(
   row: Record<string, SQLOutputValue>,
@@ -51,17 +81,21 @@ function toMessagePreview(
 
   return {
     id: Number(row.id),
+    sourceId: getIMessageSourceId(row.id),
     text: row.text,
     isFromMe: row.is_from_me === 1 || row.is_from_me === 1n,
     appleDate: appleDateToUnixMilliseconds(row.date),
     handle: row.handle,
+    contactName: null,
     chatName: row.chat_name,
     conversationId: row.conversation_id,
   };
 }
 
-export async function readRecentMessages(requestedLimit = 25): Promise<IMessageReadResult> {
-  const limit = Math.min(Math.max(Math.trunc(requestedLimit), 1), 100);
+async function readMessages(
+  sql: string,
+  parameters: SQLInputValue[],
+): Promise<IMessageReadResult> {
   const databasePath = join(homedir(), 'Library', 'Messages', 'chat.db');
 
   try {
@@ -81,32 +115,40 @@ export async function readRecentMessages(requestedLimit = 25): Promise<IMessageR
         };
   }
 
-  const sql = [
-    'SELECT',
-    'm.ROWID AS id,',
-    'm.text AS text,',
-    'm.is_from_me AS is_from_me,',
-    'm.date AS date,',
-    'h.id AS handle,',
-    'COALESCE(c.display_name, c.chat_identifier) AS chat_name,',
-    'c.chat_identifier AS conversation_id',
-    'FROM message m',
-    'LEFT JOIN handle h ON h.ROWID = m.handle_id',
-    'LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID',
-    'LEFT JOIN chat c ON c.ROWID = cmj.chat_id',
-    'ORDER BY m.date DESC',
-    'LIMIT ?;',
-  ].join(' ');
-
   let database: DatabaseSync | undefined;
   try {
     database = new DatabaseSync(databasePath, { readOnly: true });
     const statement = database.prepare(sql);
     statement.setReadBigInts(true);
-    const rows = statement.all(limit);
+    const rows = statement.all(...parameters);
     const messages = rows.map(toMessagePreview);
+    const contactRead = await readContactNames(
+      messages.flatMap((message) =>
+        [message.handle, message.chatName, message.conversationId].filter(
+          (identifier): identifier is string => identifier !== null,
+        ),
+      ),
+    );
+    for (const message of messages) {
+      message.contactName = [
+        message.handle,
+        message.chatName,
+        message.conversationId,
+      ]
+        .filter((identifier): identifier is string => identifier !== null)
+        .map((identifier) =>
+          contactRead.names.get(normalizeContactIdentifier(identifier)),
+        )
+        .find((name) => name !== undefined) ?? null;
+    }
 
-    return { status: 'connected', messages };
+    return {
+      status: 'connected',
+      messages,
+      ...(contactRead.warning
+        ? { contactNamesWarning: contactRead.warning }
+        : {}),
+    };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     const message = detail.toLowerCase();
@@ -133,4 +175,31 @@ export async function readRecentMessages(requestedLimit = 25): Promise<IMessageR
   } finally {
     database?.close();
   }
+}
+
+export async function readRecentMessages(
+  requestedLimit = 25,
+): Promise<IMessageReadResult> {
+  const limit = Math.min(Math.max(Math.trunc(requestedLimit), 1), 100);
+  return readMessages(`${MESSAGE_SELECT} ORDER BY m.date DESC LIMIT ?;`, [
+    limit,
+  ]);
+}
+
+export async function readMessagesFromPast24Hours(
+  now = Date.now(),
+): Promise<IMessageReadResult> {
+  const cutoffAppleMilliseconds =
+    now - 24 * 60 * 60 * 1000 - APPLE_EPOCH_UNIX_MILLISECONDS;
+  const cutoffAppleSeconds = Math.ceil(cutoffAppleMilliseconds / 1000);
+  const cutoffAppleNanoseconds = BigInt(cutoffAppleMilliseconds) * 1_000_000n;
+  const sql = [
+    MESSAGE_SELECT,
+    'WHERE (m.date > 10000000000 AND m.date >= ?)',
+    'OR (m.date <= 10000000000 AND m.date >= ?)',
+    'ORDER BY CASE WHEN m.date > 10000000000',
+    'THEN m.date / 1000000.0 ELSE m.date * 1000.0 END ASC;',
+  ].join(' ');
+
+  return readMessages(sql, [cutoffAppleNanoseconds, cutoffAppleSeconds]);
 }

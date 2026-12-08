@@ -532,6 +532,12 @@ body {
   margin-top: 26px;
 }
 
+.message-contact-warning {
+  margin: 20px 0 -12px;
+  color: #86584e;
+  font-size: 12px;
+}
+
 .conversation-group {
   overflow: hidden;
   border: 1px solid #e8ebee;
@@ -547,6 +553,21 @@ body {
   padding: 12px 15px;
   border-bottom: 1px solid #edf0ee;
   background: #f7f9f8;
+  cursor: pointer;
+  list-style: none;
+}
+
+.conversation-group-heading::-webkit-details-marker {
+  display: none;
+}
+
+.conversation-group-heading::after {
+  content: '+';
+  color: #67736d;
+}
+
+.conversation-group[open] .conversation-group-heading::after {
+  content: '-';
 }
 
 .conversation-group-heading strong {

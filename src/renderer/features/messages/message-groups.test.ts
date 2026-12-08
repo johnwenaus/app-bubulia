@@ -9,10 +9,12 @@ function message(
 ): IMessagePreview {
   return {
     id,
+    sourceId: `imessage:${id}`,
     text: `message ${id}`,
     isFromMe,
     appleDate: null,
     handle,
+    contactName: null,
     chatName: 'Margaret',
     conversationId: 'margaret@example.com',
   };
@@ -45,5 +47,43 @@ describe('groupMessagesByConversation', () => {
         otherConversation,
       ]),
     ).toHaveLength(2);
+  });
+
+  it('uses the sender handle when the conversation name is blank', () => {
+    const groups = groupMessagesByConversation([
+      {
+        ...message(1, false, 'margaret@example.com'),
+        chatName: '',
+      },
+    ]);
+
+    expect(groups[0]?.label).toBe('margaret@example.com');
+  });
+
+  it('uses the contact name instead of the phone number', () => {
+    const groups = groupMessagesByConversation([
+      {
+        ...message(1, false, '+61410729878'),
+        chatName: '+61410729878',
+        contactName: 'Olga Wen',
+      },
+    ]);
+
+    expect(groups[0]?.label).toBe('Olga Wen');
+  });
+
+  it('uses a later message name when the first message has no name', () => {
+    const groups = groupMessagesByConversation([
+      {
+        ...message(1, true, null),
+        chatName: ' ',
+      },
+      {
+        ...message(2, false, 'margaret@example.com'),
+        chatName: '',
+      },
+    ]);
+
+    expect(groups[0]?.label).toBe('margaret@example.com');
   });
 });

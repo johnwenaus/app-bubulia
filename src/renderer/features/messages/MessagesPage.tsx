@@ -3,6 +3,11 @@ import type { IMessageReadResult } from '../../../shared/contracts/app-api';
 import { groupMessagesByConversation } from './message-groups';
 import { formatMessageRoute } from './message-route';
 
+interface MessagesPageProps {
+  result: IMessageReadResult | null;
+  onResultChange: (result: IMessageReadResult) => void;
+}
+
 function formatMessageDate(unixMilliseconds: number | null): string {
   if (unixMilliseconds === null) {
     return 'Unknown time';
@@ -14,16 +19,15 @@ function formatMessageDate(unixMilliseconds: number | null): string {
   }).format(new Date(unixMilliseconds));
 }
 
-export function MessagesPage() {
-  const [result, setResult] = useState<IMessageReadResult | null>(null);
+export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
   const [loading, setLoading] = useState(false);
 
   async function readMessages(): Promise<void> {
     setLoading(true);
     try {
-      setResult(await window.appBubulia.readRecentMessages(25));
+      onResultChange(await window.appBubulia.readRecentMessages(25));
     } catch (error) {
-      setResult({
+      onResultChange({
         status: 'unavailable',
         messages: [],
         error: error instanceof Error ? error.message : 'Unable to read Messages.',
@@ -41,8 +45,8 @@ export function MessagesPage() {
         <div>
           <h2>Read a private iMessage preview.</h2>
           <p>
-            This spike reads the latest 25 local rows only. It does not send,
-            modify, or store messages.
+            Reads the latest 25 local messages. Results stay in memory while
+            this app is open; messages are never modified or written to disk.
           </p>
         </div>
         <button
@@ -56,34 +60,41 @@ export function MessagesPage() {
       </div>
 
       {result?.status === 'connected' && (
-        <div className="conversation-groups" role="status">
-          {result.messages.length === 0 ? (
-            <p className="message-empty">No messages were found.</p>
-          ) : (
-            groupMessagesByConversation(result.messages).map((group) => (
-              <section className="conversation-group" key={group.key}>
-                <header className="conversation-group-heading">
-                  <strong>{group.label}</strong>
-                  <span>
-                    {group.messages.length}{' '}
-                    {group.messages.length === 1 ? 'message' : 'messages'}
-                  </span>
-                </header>
-                <div className="message-preview-list">
-                  {group.messages.map((message) => (
-                    <article className="message-preview" key={message.id}>
-                      <div className="message-preview-meta">
-                        <strong>{formatMessageRoute(message)}</strong>
-                        <time>{formatMessageDate(message.appleDate)}</time>
-                      </div>
-                      <p>{message.text ?? '(No text content)'}</p>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            ))
+        <>
+          {result.contactNamesWarning && (
+            <p className="message-contact-warning" role="note">
+              {result.contactNamesWarning}
+            </p>
           )}
-        </div>
+          <div className="conversation-groups">
+            {result.messages.length === 0 ? (
+              <p className="message-empty">No messages were found.</p>
+            ) : (
+              groupMessagesByConversation(result.messages).map((group) => (
+                <details className="conversation-group" key={group.key}>
+                  <summary className="conversation-group-heading">
+                    <strong>{group.label}</strong>
+                    <span>
+                      {group.messages.length}{' '}
+                      {group.messages.length === 1 ? 'message' : 'messages'}
+                    </span>
+                  </summary>
+                  <div className="message-preview-list">
+                    {group.messages.map((message) => (
+                      <article className="message-preview" key={message.id}>
+                        <div className="message-preview-meta">
+                          <strong>{formatMessageRoute(message)}</strong>
+                          <time>{formatMessageDate(message.appleDate)}</time>
+                        </div>
+                        <p>{message.text ?? '(No text content)'}</p>
+                      </article>
+                    ))}
+                  </div>
+                </details>
+              ))
+            )}
+          </div>
+        </>
       )}
 
       {result && result.status !== 'connected' && (

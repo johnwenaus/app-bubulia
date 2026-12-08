@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { appleDateToUnixMilliseconds } from './imessage-reader';
+import {
+  appleDateToUnixMilliseconds,
+  getIMessageSourceId,
+} from './imessage-reader';
 
 describe('appleDateToUnixMilliseconds', () => {
   it('converts iMessage seconds to Unix milliseconds', () => {
@@ -18,5 +21,12 @@ describe('appleDateToUnixMilliseconds', () => {
 
   it('returns null for missing dates', () => {
     expect(appleDateToUnixMilliseconds(null)).toBeNull();
+  });
+});
+
+describe('getIMessageSourceId', () => {
+  it('creates a stable, namespaced ID from a Messages database row ID', () => {
+    expect(getIMessageSourceId(123n)).toBe('imessage:123');
+    expect(getIMessageSourceId(123)).toBe('imessage:123');
   });
 });
