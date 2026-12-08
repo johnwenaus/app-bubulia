@@ -472,6 +472,155 @@ body {
   color: #7d858b;
 }
 
+.messages-page {
+  min-height: 350px;
+  padding: 48px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.messages-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.messages-header h2 {
+  margin: 11px 0 9px;
+  color: var(--ink);
+  font-size: 25px;
+  letter-spacing: -0.045em;
+}
+
+.messages-header p {
+  max-width: 520px;
+  margin: 0;
+  color: #69757d;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.messages-read-button {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--green);
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.messages-read-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.message-preview-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 26px;
+}
+
+.conversation-groups {
+  display: grid;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.conversation-group {
+  overflow: hidden;
+  border: 1px solid #e8ebee;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.conversation-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border-bottom: 1px solid #edf0ee;
+  background: #f7f9f8;
+}
+
+.conversation-group-heading strong {
+  color: #3d5047;
+  font-size: 12px;
+}
+
+.conversation-group-heading span {
+  color: #929b96;
+  font-size: 11px;
+}
+
+.conversation-group .message-preview-list {
+  gap: 0;
+  margin-top: 0;
+}
+
+.message-preview {
+  padding: 13px 15px;
+  border: 1px solid #edf0ee;
+  border-radius: 10px;
+  background: #fafbfa;
+}
+
+.conversation-group .message-preview {
+  border: 0;
+  border-bottom: 1px solid #edf0ee;
+  border-radius: 0;
+  background: #fff;
+}
+
+.conversation-group .message-preview:last-child {
+  border-bottom: 0;
+}
+
+.message-preview-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #67736d;
+  font-size: 11px;
+}
+
+.message-preview-meta strong {
+  color: #3d5047;
+}
+
+.message-preview-meta time {
+  color: #929b96;
+}
+
+.message-preview p,
+.message-empty {
+  margin: 7px 0 0;
+  color: #5d6963;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.message-result-error {
+  margin-top: 26px;
+  padding: 16px;
+  border: 1px solid #ecdeda;
+  border-radius: 10px;
+  background: #fff8f6;
+  color: #86584e;
+  font-size: 12px;
+}
+
+.message-result-error p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
 @media (max-width: 980px) {
   .main-content {
     padding-right: 28px;

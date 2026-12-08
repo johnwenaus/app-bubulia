@@ -1,6 +1,6 @@
 # App Bubulia
 
-Local-first macOS personal assistant starter. The current scaffold provides the Electron app shell, a secure preload bridge, feature-oriented React screens, and shared event validation. iMessage, Calendar, and message search integrations are not connected yet.
+Local-first macOS personal assistant starter. It provides an Electron app shell, a secure preload bridge, and feature-oriented React screens. The iMessage screen can read a recent local preview with Full Disk Access; Calendar and message search are not implemented.
 
 ## Documentation
 
@@ -24,7 +24,7 @@ pnpm install
 pnpm start
 ```
 
-`pnpm start` starts Electron Forge with Vite's development server.
+`pnpm start` starts Electron Forge with Vite's development server. To read iMessage in development, grant Full Disk Access to `node_modules/electron/dist/Electron.app`. The packaged app requires access to its own app bundle instead. See the [user manual](docs/user-manual.md) for steps.
 
 ## Checks and packaging
 
