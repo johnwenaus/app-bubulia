@@ -5,30 +5,30 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
 
 ## Tech stack
 - **App & build**
-  - Build with <strong><u>Electron</u></strong> + <strong><u>TypeScript</u></strong>.
-  - Use <strong><u>Electron Forge</u></strong> to scaffold, build, and package.
+  - Build with **Electron** + **TypeScript**.
+  - Use **Electron Forge** to scaffold, build, and package.
 - **Data**
-  - Use <strong><u>SQLite</u></strong> to read macOS iMessage chat data from `~/Library/Messages/chat.db`.
+  - Use **SQLite** to read macOS iMessage chat data from `~/Library/Messages/chat.db`.
   - Keep an app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`. On macOS, `userData` resolves under `~/Library/Application Support/` for the app. Do not use or modify the source Messages database for app-owned state.
   - New messages are recorded as `pending`. If a message's fingerprint changes, reset it to `pending`; mark it `processed` only after downstream processing succeeds.
-- **Permission needed:** macOS blocks access to the iMessage database until the app is granted <strong><u>Full Disk Access</u></strong>.
+- **Permission needed:** macOS blocks access to the iMessage database until the app is granted **Full Disk Access**.
 - **UI**
-  - Use <strong><u>React</u></strong>.
-  - Use <strong><u>shadcn/ui</u></strong> with <strong><u>Tailwind CSS</u></strong> for customizable, non-native macOS controls.
+  - Use **React**.
+  - Use **shadcn/ui** with **Tailwind CSS** for customizable, non-native macOS controls.
 - **AI**
-  - Use <strong><u>Vercel AI SDK</u></strong> with <strong><u>@ai-sdk/anthropic</u></strong> to call Claude.
+  - Use **Vercel AI SDK** with **@ai-sdk/anthropic** to call Claude.
   - Keep the API key out of the renderer and store it securely in
     `claude-api-key.enc` under Electron's `app.getPath('userData')` directory
     using Electron secure storage. When secure storage is unavailable, saving
     and answering must fail explicitly rather than storing the key insecurely.
   - Before submission, disclose that prompts, recent chat context, and relevant message content are sent to Anthropic.
-  - <strong><u>RAG (retrieval-augmented generation)</u></strong>
-    - <strong><u>Chunk storage</u></strong>: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
-    - <strong><u>Embeddings</u></strong>: Use <strong><u>@huggingface/transformers</u></strong> with <strong><u>Xenova/all-MiniLM-L6-v2</u></strong> to generate normalized 384-dimensional vectors locally in the Electron main process.
-    - <strong><u>Vector database</u></strong>: Use <strong><u>LanceDB</u></strong> (`@lancedb/lancedb`) for local semantic chunk storage under `join(app.getPath('userData'), 'lancedb')`.
+  - **RAG (retrieval-augmented generation)**
+    - **Chunk storage**: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
+    - **Embeddings**: Use **@huggingface/transformers** with **Xenova/all-MiniLM-L6-v2** to generate normalized 384-dimensional vectors locally in the Electron main process.
+    - **Vector database**: Use **LanceDB** (`@lancedb/lancedb`) for local semantic chunk storage under `join(app.getPath('userData'), 'lancedb')`.
 - **Validation & testing**
-  - Use <strong><u>Zod</u></strong> to validate extracted event data.
-  - Use <strong><u>Vitest</u></strong> for unit tests.
+  - Use **Zod** to validate extracted event data.
+  - Use **Vitest** for unit tests.
 
 ## First feature
 Read all iMessages from the rolling past 24 hours on app startup and every hour while the app is running. When manually requested from the iMessage screen, allow the user to select the rolling past 24 hours, past week, or past month (30 days). Reads skip messages already processed. Message retrieval and evidence-grounded answer generation are implemented; later, identify family schedule changes and update the family calendar. Make monitoring frequency and calendar access clear to the user.
@@ -50,7 +50,7 @@ only after its current chunks are stored.
 
 <details>
 
-<summary> <strong><u>Chunking</u></strong> - Splits each message into ordered, source-linked pieces of at most 1,200 Unicode characters.</summary>
+<summary>Chunking - Splits each message into ordered, source-linked pieces of at most 1,200 Unicode characters.</summary>
 <br />
 
 The limit is defined by [`MAX_CHUNK_CHARACTERS`](../src/main/rag/message-chunker.ts#L3).
@@ -115,7 +115,7 @@ for example `imessage:123:<hash>:1`. Chunks are retrieved and ordered by
 
 <details>
 
-<summary><strong><u>Embedding</u></strong> - Each chunk is embedded locally after chunking.</summary>
+<summary>Embedding - Each chunk is embedded locally after chunking.</summary>
 <br />
 
 The `message-embedder` stage generates normalized, 384-dimensional vectors
@@ -137,7 +137,7 @@ message content removes its old chunks and embeddings.
 
 <details>
 
-<summary><strong><u>Storage</u></strong> - Writes embedded chunks to a local LanceDB table.</summary>
+<summary>Storage - Writes embedded chunks to a local LanceDB table.</summary>
 <br />
 
 The `message-storing` stage writes each chunk's text, normalized embedding, and
@@ -160,7 +160,7 @@ mechanism.
 
 <details>
 
-<summary><strong><u>Processing ledger</u></strong> - Tracks message progress locally; messages are processed only after all downstream stages succeed.</summary>
+<summary>Processing ledger - Tracks message progress locally; messages are processed only after all downstream stages succeed.</summary>
 <br />
 
 The database is `message-processing.sqlite` inside Electron's
@@ -218,7 +218,7 @@ their highest-ranked chunk.
 
 <details>
 
-<summary><strong><u>Retrieval</u></strong> - Hybrid semantic and keyword search with local sender/date filtering.</summary>
+<summary>Retrieval - Hybrid semantic and keyword search with local sender/date filtering.</summary>
 <br />
 
 At query time, the app parses supported relative date phrases (for example,
@@ -250,7 +250,7 @@ inspect the evidence sent to Claude.
 
 <details>
 
-<summary><strong><u>Chat-style question</u></strong></summary>
+<summary>Chat-style question</summary>
 <br />
 
 Questions remain in chronological order in a fixed-height, scrollable area
@@ -264,7 +264,7 @@ sends a prompt; Shift+Enter adds a newline.
 
 <details>
 
-<summary><strong><u>Claude request and evidence</u></strong></summary>
+<summary>Claude request and evidence</summary>
 <br />
 
 With matching results, the main process sends Claude Haiku 5.5 the latest
@@ -284,7 +284,7 @@ collapsed by default, and expands to show excerpts and relevance controls.
 
 <details>
 
-<summary><strong><u>Disclosure and local state</u></strong></summary>
+<summary>Disclosure and local state</summary>
 <br />
 
 Before sending, the interface discloses that prompts, recent chat context, and
