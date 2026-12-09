@@ -177,15 +177,6 @@ async function readMessages(
   }
 }
 
-export async function readRecentMessages(
-  requestedLimit = 25,
-): Promise<IMessageReadResult> {
-  const limit = Math.min(Math.max(Math.trunc(requestedLimit), 1), 100);
-  return readMessages(`${MESSAGE_SELECT} ORDER BY m.date DESC LIMIT ?;`, [
-    limit,
-  ]);
-}
-
 export async function readMessagesFromPast24Hours(
   now = Date.now(),
 ): Promise<IMessageReadResult> {

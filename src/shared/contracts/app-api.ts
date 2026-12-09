@@ -1,6 +1,6 @@
 export interface AppApi {
   getAppVersion: () => Promise<string>;
-  readRecentMessages: (limit?: number) => Promise<IMessageReadResult>;
+  readPast24HoursMessages: () => Promise<IMessageReadResult>;
 }
 
 export interface IMessagePreview {

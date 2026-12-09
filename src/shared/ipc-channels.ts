@@ -1,4 +1,4 @@
 export const IPC_CHANNELS = {
   getAppVersion: 'app:get-version',
-  readRecentMessages: 'messages:read-recent',
+  readPast24HoursMessages: 'messages:read-past-24-hours',
 } as const;

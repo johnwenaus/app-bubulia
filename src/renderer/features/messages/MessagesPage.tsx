@@ -25,7 +25,7 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
   async function readMessages(): Promise<void> {
     setLoading(true);
     try {
-      onResultChange(await window.appBubulia.readRecentMessages(25));
+      onResultChange(await window.appBubulia.readPast24HoursMessages());
     } catch (error) {
       onResultChange({
         status: 'unavailable',
@@ -45,8 +45,9 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
         <div>
           <h2>Read a private iMessage preview.</h2>
           <p>
-            Reads the latest 25 local messages. Results stay in memory while
-            this app is open; messages are never modified or written to disk.
+            Reads all available local messages from the past 24 hours and saves
+            unchunked messages as local text chunks. The source Messages
+            database is never modified.
           </p>
         </div>
         <button
@@ -55,7 +56,7 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
           onClick={() => void readMessages()}
           disabled={loading}
         >
-          {loading ? 'Reading...' : 'Read recent messages'}
+          {loading ? 'Reading...' : 'Read past 24 hours'}
         </button>
       </div>
 

@@ -4,8 +4,8 @@ import { IPC_CHANNELS } from '../shared/ipc-channels';
 
 const appApi: AppApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
-  readRecentMessages: (limit) =>
-    ipcRenderer.invoke(IPC_CHANNELS.readRecentMessages, limit),
+  readPast24HoursMessages: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.readPast24HoursMessages),
 };
 
 contextBridge.exposeInMainWorld('appBubulia', appApi);

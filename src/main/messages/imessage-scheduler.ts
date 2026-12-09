@@ -23,8 +23,10 @@ export function startIMessageScheduler(
           'Scheduled iMessage read failed.',
           result.error ?? result.status,
         );
-      } else if (result.contactNamesWarning) {
-        console.warn(result.contactNamesWarning);
+      } else {
+        if (result.contactNamesWarning) {
+          console.warn(result.contactNamesWarning);
+        }
       }
     } catch (error) {
       console.error('Scheduled iMessage read failed.', error);

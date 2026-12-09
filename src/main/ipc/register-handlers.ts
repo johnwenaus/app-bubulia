@@ -1,11 +1,14 @@
 import { app, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
-import { readRecentMessages } from '../messages/imessage-reader';
+import { readMessagesFromPast24Hours } from '../messages/imessage-reader';
+import { RagIngestionService } from '../rag/rag-ingestion';
 
-export function registerIpcHandlers(): void {
+export function registerIpcHandlers(
+  ragIngestion: RagIngestionService,
+): void {
   ipcMain.handle(IPC_CHANNELS.getAppVersion, () => app.getVersion());
   ipcMain.handle(
-    IPC_CHANNELS.readRecentMessages,
-    (_event, limit?: unknown) => readRecentMessages(typeof limit === 'number' ? limit : 25),
+    IPC_CHANNELS.readPast24HoursMessages,
+    () => ragIngestion.ingest(readMessagesFromPast24Hours),
   );
 }
