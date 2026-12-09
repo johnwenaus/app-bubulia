@@ -21,7 +21,7 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
     `claude-api-key.enc` under Electron's `app.getPath('userData')` directory
     using Electron secure storage. When secure storage is unavailable, saving
     and answering must fail explicitly rather than storing the key insecurely.
-  - Claude requests send relevant message content to Anthropic; disclose this and get user consent.
+  - Before submission, disclose that prompts, recent chat context, and relevant message content are sent to Anthropic.
   - <span style="color: #ffff00">RAG (retrieval-augmented generation)</span>
     - <span style="color: #ffff00">Chunk storage</span>: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
     - <span style="color: #ffff00">Embeddings</span>: Use <span style="color: #ffff00">@huggingface/transformers</span> with <span style="color: #ffff00">Xenova/all-MiniLM-L6-v2</span> to generate normalized 384-dimensional vectors locally in the Electron main process.
@@ -37,7 +37,8 @@ Read all iMessages from the rolling past 24 hours on app startup and every hour 
 
 The RAG process is local-first: iMessage text is read, chunked, embedded, and
 retrieved in the Electron main process. The macOS Messages database remains
-read-only, and message content is sent to Claude only after explicit consent.
+read-only. The interface discloses what each submitted message-search request
+sends to Claude.
 
 #### Ingestion
 
@@ -228,12 +229,14 @@ messages before vector ranking; exact keyword candidates are searched from the
 ledger, then combined with LanceDB semantic results using reciprocal-rank
 fusion. Up to 200 distinct source messages are returned with sender, date, and
 source metadata, represented by each message's highest-ranked matching chunk.
-Search feedback is saved locally per query and chunk. Retrieval and filtering
+search feedback is saved locally per query and chunk. Retrieval and filtering
 run locally and do not update stored chunks. Answer generation is a separate
-step: it sends only the question and up to 50 top-ranked excerpts to Claude
-Haiku 5.5 after per-query consent.
-The current search question is persisted locally and restored after app
-restart; generated answers and displayed evidence are not persisted.
+step: each submitted prompt sends recent conversation context and up to 50
+top-ranked excerpts to Claude Haiku 5.5. The interface discloses this before
+the user sends a prompt.
+The current draft question is persisted locally and restored after app
+restart; chat history, generated answers, and displayed evidence are not
+persisted.
 
 
 <br />
@@ -241,33 +244,56 @@ restart; generated answers and displayed evidence are not persisted.
 
 #### Answer generation
 
-Require the unchecked consent control to be enabled, select up to 50 ranked
-chunks, and send JSON evidence with source ID, sender, date, and text to Claude
-Haiku 5.5. Claude must answer only from the evidence, cite `[sourceId]`, and say
-when evidence is insufficient. Output is limited to 512 tokens; no remote
-request is made without consent or matching results.
+Each prompt triggers local retrieval and a concise, evidence-grounded answer.
+The chat keeps question history, shows only the latest answer, and lets users
+inspect the evidence sent to Claude.
 
 <details>
 
-<summary><span style="color: #ffff00">Augment &amp; Generation</span></summary>
+<summary><span style="color: #ffff00">Chat-style question</span></summary>
 <br />
 
-The answer request includes the question and at most 50 top-ranked retrieved
-chunks, each with its source ID, sender, date, and text. The main process loads
-the API key from secure storage and calls Claude Haiku 5.5 through the Vercel
-AI SDK; the renderer never receives the key.
-
-Claude is instructed to treat message text as untrusted evidence, answer only
-from the supplied chunks, cite factual claims with `[sourceId]`, and state when
-evidence is insufficient or conflicting. Output is limited to 512 tokens. If
-retrieval returns no chunks, the app responds locally without calling
-Anthropic.
+Questions remain in chronological order in a fixed-height, scrollable area
+above the latest answer. Earlier answers stay in memory as context but are not
+displayed. Each request includes up to 10 previous exchanges; local retrieval
+uses the latest question plus up to three preceding user questions. Enter
+sends a prompt; Shift+Enter adds a newline.
 
 <br />
 </details>
 
-The React renderer does not receive the API key or own RAG state. Search
-questions and votes are stored locally; answers and evidence are not persisted.
+<details>
+
+<summary><span style="color: #ffff00">Claude request and evidence</span></summary>
+<br />
+
+With matching results, the main process sends Claude Haiku 5.5 the latest
+question, recent chat context, and up to 50 retrieved excerpts with source ID,
+sender, date, and text. Claude uses history only to interpret the latest
+question, answers only from the evidence, cites factual claims with
+`[sourceId]`, and reports insufficient or conflicting evidence. Output is
+limited to 512 tokens. With no matches, the app responds locally without a
+remote request. The API key remains in secure storage and is never sent to the
+renderer.
+
+The latest turn's “Evidence sent to Claude” section appears below “New chat”,
+collapsed by default, and expands to show excerpts and relevance controls.
+
+<br />
+</details>
+
+<details>
+
+<summary><span style="color: #ffff00">Disclosure and local state</span></summary>
+<br />
+
+Before sending, the interface discloses that prompts, recent chat context, and
+matching excerpts go to Anthropic; API usage may incur charges. The current
+draft question and votes are stored locally. Chat history, answers, and
+evidence remain in memory and are not persisted.
+
+<br />
+</details>
 
 ## Later features
 Appointments, family-schedule extraction, job checks, reminders, and email

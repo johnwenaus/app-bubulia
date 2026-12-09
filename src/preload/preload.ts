@@ -30,11 +30,11 @@ const appApi: AppApi = {
   },
   searchMessages: (query) =>
     ipcRenderer.invoke(IPC_CHANNELS.searchMessages, query),
-  answerWithClaude: (query, consentToSend) =>
+  answerWithClaude: (query, history) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.answerWithClaude,
       query,
-      consentToSend,
+      history,
     ),
   voteOnMessageSearchResult: (query, chunkId, vote) =>
     ipcRenderer.invoke(

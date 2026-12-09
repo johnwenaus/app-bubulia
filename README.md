@@ -1,6 +1,6 @@
 # App Bubulia
 
-Local-first macOS personal assistant starter. It provides an Electron app shell, a secure preload bridge, and feature-oriented React screens. The iMessage screen reads selected date ranges or all message history in batches, then locally indexes messages with Full Disk Access. Message search combines local semantic and keyword retrieval, filters by sender/date metadata, and can generate evidence-grounded answers with Claude Haiku 5.5 after explicit per-query consent. Calendar integration is not implemented.
+Local-first macOS personal assistant starter. It provides an Electron app shell, a secure preload bridge, and feature-oriented React screens. The iMessage screen reads selected date ranges or all message history in batches, then locally indexes messages with Full Disk Access. Message search combines local semantic and keyword retrieval, filters by sender/date metadata, and supports multi-turn chats with evidence-grounded answers from Claude Haiku 5.5. Before sending, the interface discloses that the prompt, recent chat context, and matching excerpts go to Anthropic; API usage may incur charges. Calendar integration is not implemented.
 
 ## Documentation
 
@@ -8,6 +8,8 @@ Local-first macOS personal assistant starter. It provides an Electron app shell,
 - [Design document](docs/design.md): product goals, proposed architecture, and planned features.
 
 This README is the project entry point and developer setup guide. The design document describes the intended direction; it does not mean those features are available in the current app.
+
+![App Bubulia demo](docs/app-demo.gif)
 
 ## Requirements
 
@@ -25,6 +27,8 @@ pnpm start
 ```
 
 `pnpm start` starts Electron Forge with Vite's development server. To read iMessage in development, grant Full Disk Access to `node_modules/electron/dist/Electron.app`. The packaged app requires access to its own app bundle instead. See the [user manual](docs/user-manual.md) for steps.
+
+In development, **Use demo data** enables synthetic Messages and search-answer fixtures without reading the macOS Messages database or using the Claude API.
 
 ## Checks and packaging
 

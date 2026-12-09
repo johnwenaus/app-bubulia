@@ -2,8 +2,8 @@ import { app, ipcMain } from 'electron';
 import {
   type IMessageReadResult,
   isClaudeApiKey,
-  isClaudeDataConsent,
   isIMessageReadRange,
+  isMessageChatHistory,
   isMessageSearchChunkId,
   isMessageSearchFeedbackVote,
   isMessageSearchQuery,
@@ -69,17 +69,17 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(
     IPC_CHANNELS.answerWithClaude,
-    (_event, query: unknown, consentToSend: unknown) => {
+    (_event, query: unknown, history: unknown) => {
       if (!isMessageSearchQuery(query)) {
         throw new TypeError('Enter a question of 2,000 characters or fewer.');
       }
-      if (!isClaudeDataConsent(consentToSend)) {
+      if (!isMessageChatHistory(history)) {
         throw new TypeError(
-          'Confirm that you agree to send the question and matching message excerpts to Anthropic.',
+          'Invalid message search conversation history.',
         );
       }
 
-      return ragAnswer.answer(query);
+      return ragAnswer.answer(query, history);
     },
   );
   ipcMain.handle(

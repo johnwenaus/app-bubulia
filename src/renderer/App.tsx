@@ -11,6 +11,7 @@ import { APP_SECTIONS } from './navigation';
 
 export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('overview');
+  const [demoMode, setDemoMode] = useState(false);
   const [messageResult, setMessageResult] =
     useState<IMessageReadResult | null>(null);
   const currentSection = APP_SECTIONS.find(
@@ -29,9 +30,24 @@ export function App() {
             <p className="eyebrow">PERSONAL ASSISTANT</p>
             <h1>{currentSection?.label ?? 'Overview'}</h1>
           </div>
-          <div className="privacy-chip">
-            <span className="privacy-dot" />
-            Local-first
+          <div className="page-header-actions">
+            {import.meta.env.DEV && (
+              <button
+                className={`demo-mode-toggle${demoMode ? ' active' : ''}`}
+                type="button"
+                aria-pressed={demoMode}
+                onClick={() => {
+                  setDemoMode((current) => !current);
+                  setMessageResult(null);
+                }}
+              >
+                {demoMode ? 'Demo data on' : 'Use demo data'}
+              </button>
+            )}
+            <div className="privacy-chip">
+              <span className="privacy-dot" />
+              {demoMode ? 'Synthetic demo' : 'Local-first'}
+            </div>
           </div>
         </header>
         <section className="page-body">
@@ -40,12 +56,13 @@ export function App() {
           )}
           {activeSection === 'messages' && (
             <MessagesPage
+              demoMode={demoMode}
               result={messageResult}
               onResultChange={setMessageResult}
             />
           )}
           {activeSection === 'calendar' && <CalendarPage />}
-          {activeSection === 'search' && <SearchPage />}
+          {activeSection === 'search' && <SearchPage demoMode={demoMode} />}
           {activeSection === 'settings' && <SettingsPage />}
         </section>
       </main>

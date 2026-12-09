@@ -135,8 +135,9 @@ export function SettingsPage() {
             }
           />
           <p className="settings-help">
-            Saving replaces the existing key. Claude is contacted only when a
-            message search has matching evidence and you give per-query consent.
+            Saving replaces the existing key. When you send a message-search
+            prompt with matching evidence, the prompt and relevant chat context
+            are sent to Claude along with matching excerpts.
           </p>
           <div className="settings-actions">
             {status?.configured && (

@@ -6,11 +6,17 @@ export const IMESSAGE_READ_RANGES = [
 
 export const MESSAGE_SEARCH_FEEDBACK_VOTES = ['up', 'down', 'neutral'] as const;
 export const MAX_MESSAGE_SEARCH_QUERY_LENGTH = 2_000;
+export const MAX_MESSAGE_CHAT_HISTORY_MESSAGES = 20;
 export const MAX_CLAUDE_API_KEY_LENGTH = 4_096;
 
 export type IMessageReadRange = (typeof IMESSAGE_READ_RANGES)[number];
 export type IMessageSearchFeedbackVote =
   (typeof MESSAGE_SEARCH_FEEDBACK_VOTES)[number];
+
+export interface IMessageChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
 
 export interface IClaudeApiKeyStatus {
   configured: boolean;
@@ -64,7 +70,7 @@ export interface AppApi {
   searchMessages: (query: string) => Promise<IMessageSearchResult>;
   answerWithClaude: (
     query: string,
-    consentToSend: boolean,
+    history: IMessageChatMessage[],
   ) => Promise<IMessageAnswerResult>;
   voteOnMessageSearchResult: (
     query: string,
@@ -121,8 +127,33 @@ export interface IMessageSearchResult {
 
 export interface IMessageAnswerResult extends IMessageSearchResult {
   answer: string;
+  retrievalQuery: string;
 }
 
-export function isClaudeDataConsent(value: unknown): value is true {
-  return value === true;
+export function isMessageChatHistory(
+  value: unknown,
+): value is IMessageChatMessage[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_MESSAGE_CHAT_HISTORY_MESSAGES &&
+    value.every(
+      (message) => {
+        if (
+          typeof message !== 'object' ||
+          message === null ||
+          !('role' in message) ||
+          !('content' in message)
+        ) {
+          return false;
+        }
+
+        return (
+          (message.role === 'user' || message.role === 'assistant') &&
+          typeof message.content === 'string' &&
+          message.content.trim().length > 0 &&
+          message.content.length <= MAX_MESSAGE_SEARCH_QUERY_LENGTH
+        );
+      },
+    )
+  );
 }

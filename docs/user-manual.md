@@ -2,7 +2,7 @@
 
 ## About this version
 
-This is an early app foundation for a local-first macOS personal assistant. The iMessage screen can read a selected recent range. In the background, the app reads the rolling past 24 hours at startup and every hour while it is running. Message search combines semantic and keyword retrieval with sender/date filters and can generate evidence-grounded answers with Claude Haiku 5.5 after explicit consent. Calendar integration is not implemented.
+This is an early app foundation for a local-first macOS personal assistant. The iMessage screen can read a selected recent range. In the background, the app reads the rolling past 24 hours at startup and every hour while it is running. Message search combines semantic and keyword retrieval with sender/date filters and supports follow-up questions in a multi-turn chat with Claude Haiku 5.5. Calendar integration is not implemented.
 
 The planned product and features are described in the [design document](design.md). For developer setup and project checks, see the [README](../README.md).
 
@@ -29,7 +29,28 @@ Use the sidebar to switch between these sections:
   are also saved as local chunks for later processing. Choose a recent range
   from the selector before reading.
 - **Family calendar** — explains that calendar permissions and event updates are not available.
-- **Message search** — enter a question to retrieve relevant messages using semantic and exact-keyword matching. The current question is saved locally and restored after restarting the app; generated answers and evidence are not persisted. Recognized contact names filter to incoming messages from that contact. “Last week” means the trailing seven days; “last month” means the trailing 30 days. Constrained searches refresh the corresponding message window first. Check the consent box before submitting to send your question and up to 50 best-matching message excerpts to Anthropic for an answer from Claude Haiku 5.5. Answers render Markdown formatting, including tables, and include source IDs when supported by the evidence. Results show the excerpts sent and offer **Relevant**, **Not relevant**, and **Somewhat relevant** votes. Votes are saved locally and do not affect ranking yet. API usage may incur charges.
+- **Message search** — enter a question to retrieve relevant messages using
+  semantic and exact-keyword matching, then continue with follow-up questions
+  in the same chat. Up to the previous 10 exchanges are included as context;
+  the current chat is kept in memory and is not restored after restarting the
+  app. The current draft question is saved locally; generated answers and
+  evidence are not persisted. All chat questions appear in a fixed-height,
+  scrollable area above the latest answer; previous answers remain available
+  as context but are not displayed.
+  Recognized contact names filter to incoming
+  messages from that contact. “Last week” means the trailing seven days; “last
+  month” means the trailing 30 days. Constrained searches refresh the
+  corresponding message window first. Before sending, the interface discloses
+  that each message, recent chat context, and up to 50 best-matching excerpts
+  are sent to Anthropic for an answer from Claude Haiku 5.5. API usage may
+  incur charges. Answers render Markdown formatting, including tables, and
+  include source IDs when supported by the evidence. Results show the excerpts
+  sent for the latest answer in an **Evidence sent to Claude** section below
+  **New chat**, collapsed by default and expandable for inspection, and offer
+  **Relevant**, **Not relevant**, and
+  **Somewhat relevant** votes. Votes are saved locally and do not affect
+  ranking yet. Press **Enter** to send a question; use **Shift+Enter** for a
+  newline.
 - **Settings** — save or remove a Claude API key. The key is encrypted by macOS secure storage and is never returned to the interface after saving.
 
 The Overview page also shows a “Local-first” label. iMessage content is read locally on startup and hourly, as well as when you request a preview.
@@ -45,22 +66,23 @@ SQLite ledger under Electron's `userData` directory. It saves text chunks for
 each previously unchunked message, splitting long messages into ordered chunks;
 embeddings and vector records are stored locally for search. Search embeds the
 question locally, searches text and vectors on this Mac, and does not send data
-to Anthropic unless you check the consent box and submit a question. With
-consent, the app sends the question and up to 50 highest-ranked message
-excerpts, including sender names, dates, and source IDs, to Anthropic's Claude
-Haiku 5.5 API. The API key remains in the main process and is not included in
-the renderer request. Searches with sender/date constraints refresh the
+to Anthropic until you send a message-search prompt. Before submission, the
+interface explains that the app sends the prompt, up to 10 previous chat
+exchanges, and up to 50 highest-ranked message excerpts, including sender
+names, dates, and source IDs, to Anthropic's Claude Haiku 5.5 API. The API key
+remains in the main process and is not included in the renderer request.
+Searches with sender/date constraints refresh the
 relevant rolling message window from the local Messages database. Search votes
 and sender/date metadata remain in the app-owned SQLite ledger.
-The current search question is kept in local app storage so it can be restored
-after restart; generated answers and evidence stay in memory until the app
-closes. Preview results stay in memory until the app closes. The app also checks local
+The current draft question is kept in local app storage so it can be restored
+after restart; chat history, generated answers, and evidence stay in memory
+until the app closes. Preview results stay in memory until the app closes. The app also checks local
 Contacts databases to replace matching phone numbers and email addresses with
 saved contact names; contact data remains on this Mac. Calendar access is not
 implemented. A Claude API key entered in Settings is encrypted with Electron's
 secure storage and saved under the app's `userData` directory, so it remains
-available after the app is restarted. An answer request uses the key only
-after consent is given and relevant local evidence is found.
+available after the app is restarted. An answer request uses the key only when
+relevant local evidence is found.
 
 Each message result includes a `sourceId` such as `imessage:123`, derived from
 its row ID in the local Messages database. Use this as the record ID when

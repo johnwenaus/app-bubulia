@@ -13,6 +13,7 @@ import {
   saveSearchQuery,
 } from './search-query-storage';
 import { MarkdownAnswer } from './MarkdownAnswer';
+import { getDemoAnswer } from '../../demo/demo-fixtures';
 
 const FEEDBACK_VOTES: {
   value: IMessageSearchFeedbackVote;
@@ -22,6 +23,13 @@ const FEEDBACK_VOTES: {
   { value: 'down', label: 'Down · Not relevant' },
   { value: 'neutral', label: 'Neutral · Somewhat relevant' },
 ];
+
+interface MessageChatTurn {
+  question: string;
+  answer: string;
+  chunks: IRetrievedMessageChunk[];
+  retrievalQuery: string;
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
@@ -55,18 +63,16 @@ function formatMessageDate(unixMilliseconds: number | null): string {
   );
 }
 
-export function SearchPage() {
+export function SearchPage({ demoMode }: { demoMode: boolean }) {
   const [savedQuery] = useState(readSavedQuery);
   const [query, setQuery] = useState(savedQuery.query);
   const [queryStorageError, setQueryStorageError] = useState(savedQuery.error);
-  const [consentToSend, setConsentToSend] = useState(false);
-  const [searchedQuery, setSearchedQuery] = useState('');
-  const [chunks, setChunks] = useState<IRetrievedMessageChunk[] | null>(null);
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [turns, setTurns] = useState<MessageChatTurn[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voteError, setVoteError] = useState<string | null>(null);
   const [votingChunkId, setVotingChunkId] = useState<string | null>(null);
+  const questionHistoryRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -78,6 +84,13 @@ export function SearchPage() {
     textarea.style.height = 'auto';
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, [query]);
+
+  useLayoutEffect(() => {
+    const questionHistory = questionHistoryRef.current;
+    if (questionHistory) {
+      questionHistory.scrollTop = questionHistory.scrollHeight;
+    }
+  }, [turns.length]);
 
   function updateQuery(nextQuery: string): void {
     setQuery(nextQuery);
@@ -92,23 +105,35 @@ export function SearchPage() {
   async function searchMessages(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const normalizedQuery = query.trim();
-    if (!normalizedQuery || !consentToSend || loading) {
+    if (!normalizedQuery || loading) {
       return;
     }
 
     setLoading(true);
-    setChunks(null);
-    setAnswer(null);
     setError(null);
     setVoteError(null);
-    setSearchedQuery(normalizedQuery);
     try {
-      const result = await window.appBubulia.answerWithClaude(
-        normalizedQuery,
-        consentToSend,
-      );
-      setChunks(result.chunks);
-      setAnswer(result.answer);
+      const result = demoMode
+        ? await new Promise<ReturnType<typeof getDemoAnswer>>((resolve) => {
+            window.setTimeout(() => resolve(getDemoAnswer(normalizedQuery)), 1200);
+          })
+        : await window.appBubulia.answerWithClaude(
+            normalizedQuery,
+            turns.slice(-10).flatMap((turn) => [
+              { role: 'user' as const, content: turn.question },
+              { role: 'assistant' as const, content: turn.answer },
+            ]),
+          );
+      setTurns((currentTurns) => [
+        ...currentTurns,
+        {
+          question: normalizedQuery,
+          answer: result.answer,
+          chunks: result.chunks,
+          retrievalQuery: result.retrievalQuery,
+        },
+      ]);
+      updateQuery('');
     } catch (searchError) {
       setError(getErrorMessage(searchError));
     } finally {
@@ -117,6 +142,7 @@ export function SearchPage() {
   }
 
   async function voteOnResult(
+    retrievalQuery: string,
     chunkId: string,
     vote: IMessageSearchFeedbackVote,
   ): Promise<void> {
@@ -124,14 +150,17 @@ export function SearchPage() {
     setVoteError(null);
     try {
       await window.appBubulia.voteOnMessageSearchResult(
-        searchedQuery,
+        retrievalQuery,
         chunkId,
         vote,
       );
-      setChunks((currentChunks) =>
-        currentChunks?.map((chunk) =>
-          chunk.chunkId === chunkId ? { ...chunk, feedback: vote } : chunk,
-        ) ?? null,
+      setTurns((currentTurns) =>
+        currentTurns.map((turn) => ({
+          ...turn,
+          chunks: turn.chunks.map((chunk) =>
+            chunk.chunkId === chunkId ? { ...chunk, feedback: vote } : chunk,
+          ),
+        })),
       );
     } catch (voteError) {
       setVoteError(getErrorMessage(voteError));
@@ -139,6 +168,59 @@ export function SearchPage() {
       setVotingChunkId(null);
     }
   }
+
+  const messageSearchForm = (
+    <form className="message-search-form" onSubmit={searchMessages}>
+      <label htmlFor="message-search-query">
+        {turns.length > 0 ? 'Follow-up question' : 'Your question'}
+      </label>
+      <div className="message-search-composer">
+        <textarea
+          id="message-search-query"
+          ref={questionRef}
+          value={query}
+          onChange={(event) => updateQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder={
+            turns.length > 0
+              ? 'Add a detail, constraint, or follow-up…'
+              : 'What time did we decide to have dinner?'
+          }
+          maxLength={2_000}
+          rows={3}
+          disabled={loading}
+        />
+        <button
+          className="messages-read-button"
+          type="submit"
+          disabled={loading || query.trim().length === 0}
+          aria-busy={loading}
+        >
+          {loading && (
+            <span className="messages-loading-spinner" aria-hidden="true" />
+          )}
+          {loading ? 'Answering…' : 'Send'}
+        </button>
+      </div>
+      <p className="message-search-local-note">
+        {demoMode
+          ? 'Synthetic demo data only. No real messages or API key are used.'
+          : 'Retrieval stays on this Mac. Sending a message automatically shares it, this chat’s recent context, and up to 50 matching excerpts with Anthropic’s Claude Haiku 5.5. API usage may incur charges.'}
+      </p>
+    </form>
+  );
+
+  const latestTurn = turns[turns.length - 1];
+  const evidenceCount = latestTurn?.chunks.length ?? 0;
 
   return (
     <section className="search-page">
@@ -150,53 +232,101 @@ export function SearchPage() {
           Ask a question to find relevant messages and get a concise answer
           grounded in the saved message evidence.
         </p>
-      </div>
-      <form className="message-search-form" onSubmit={searchMessages}>
-        <label htmlFor="message-search-query">Your question</label>
-        <textarea
-          id="message-search-query"
-          ref={questionRef}
-          value={query}
-          onChange={(event) => updateQuery(event.target.value)}
-          placeholder="What time did we decide to have dinner?"
-          maxLength={2_000}
-          rows={3}
-          disabled={loading}
-        />
-        <div className="message-search-actions">
-          <label className="message-search-consent">
-            <input
-              type="checkbox"
-              checked={consentToSend}
-              onChange={(event) => setConsentToSend(event.target.checked)}
-              disabled={loading}
-            />
-            <span>
-              I agree to send my question and up to 50 matching message excerpts
-              (including sender, date, and source details) to Anthropic to
-              generate an answer. API usage may incur charges.
-            </span>
-          </label>
+        {turns.length > 0 && (
           <button
-            className="messages-read-button"
-            type="submit"
-            disabled={
-              loading || query.trim().length === 0 || !consentToSend
-            }
-            aria-busy={loading}
+            className="message-chat-new"
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              setTurns([]);
+              setError(null);
+              setVoteError(null);
+            }}
           >
-            {loading && (
-              <span className="messages-loading-spinner" aria-hidden="true" />
-            )}
-            {loading ? 'Answering question…' : 'Answer My Question'}
+            New chat
           </button>
+        )}
+      </div>
+      {!demoMode && evidenceCount > 0 && (
+        <details className="message-evidence">
+          <summary className="message-search-results-heading message-evidence-summary">
+            <h3>Evidence sent to Claude</h3>
+            <span>
+              {evidenceCount} {evidenceCount === 1 ? 'result' : 'results'}
+            </span>
+          </summary>
+          {latestTurn?.chunks.map((chunk) => (
+            <article className="message-search-result" key={chunk.chunkId}>
+              <p>{chunk.text}</p>
+              <span>
+                {chunk.contactName ? `From ${chunk.contactName} · ` : ''}
+                {formatMessageDate(chunk.messageDateMs)} · Source{' '}
+                {chunk.sourceId} · Part {chunk.chunkIndex + 1}
+              </span>
+              <div
+                className="message-search-feedback"
+                role="group"
+                aria-label="Rate result relevance"
+              >
+                {FEEDBACK_VOTES.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`message-search-vote${chunk.feedback === value ? ' selected' : ''}`}
+                    aria-pressed={chunk.feedback === value}
+                    disabled={votingChunkId !== null}
+                    onClick={() =>
+                      void voteOnResult(
+                        latestTurn.retrievalQuery,
+                        chunk.chunkId,
+                        value,
+                      )
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+        </details>
+      )}
+      {turns.length > 0 && (
+        <div className="message-chat-transcript" aria-live="polite">
+          <div
+            className="message-chat-question-history"
+            ref={questionHistoryRef}
+            role="log"
+            aria-label="Previous questions"
+          >
+            {turns.map((turn, turnIndex) => (
+              <div
+                className="message-chat-user"
+                key={`${turnIndex}-${turn.question}`}
+              >
+                <span>You</span>
+                <p>{turn.question}</p>
+              </div>
+            ))}
+          </div>
+          {messageSearchForm}
+          {latestTurn && (
+            <>
+              <article className="message-answer">
+                <p className="eyebrow">ANSWER · CLAUDE HAIKU 5.5</p>
+                <MarkdownAnswer content={latestTurn.answer} />
+              </article>
+              {latestTurn.chunks.length === 0 && (
+                <p className="message-search-empty">
+                  No matching messages found. Read messages from the iMessage
+                  screen to add them to your local index.
+                </p>
+              )}
+            </>
+          )}
         </div>
-        <p className="message-search-local-note">
-          Retrieval and filtering stay on this Mac. Only after you check the
-          box and submit are your question and the best matching excerpts sent
-          to Claude Haiku 5.5.
-        </p>
-      </form>
+      )}
+      {turns.length === 0 && messageSearchForm}
 
       {queryStorageError && (
         <div className="message-result-error" role="alert">
@@ -207,68 +337,11 @@ export function SearchPage() {
 
       {error && (
         <div className="message-result-error" role="alert">
-          <strong>Could not find answer</strong>
+          <strong>Could not answer</strong>
           <p>{error}</p>
         </div>
       )}
 
-      {chunks !== null && (
-        <div className="message-search-results" aria-live="polite">
-          {answer !== null && (
-            <article className="message-answer">
-              <p className="eyebrow">ANSWER · CLAUDE HAIKU 5.5</p>
-              <MarkdownAnswer content={answer} />
-            </article>
-          )}
-          <div className="message-search-results-heading">
-            <h3>
-              {chunks.length === 0
-                ? 'Matching messages'
-                : 'Evidence sent to Claude'}
-            </h3>
-            <span>
-              {chunks.length} {chunks.length === 1 ? 'result' : 'results'}
-            </span>
-          </div>
-          {chunks.length === 0 ? (
-            <p className="message-search-empty">
-              No matching messages found. Read messages from the iMessage screen
-              to add them to your local index.
-            </p>
-          ) : (
-            <div className="message-search-result-list">
-              {chunks.map((chunk) => (
-                <article className="message-search-result" key={chunk.chunkId}>
-                  <p>{chunk.text}</p>
-                  <span>
-                    {chunk.contactName ? `From ${chunk.contactName} · ` : ''}
-                    {formatMessageDate(chunk.messageDateMs)} · Source{' '}
-                    {chunk.sourceId} · Part {chunk.chunkIndex + 1}
-                  </span>
-                  <div
-                    className="message-search-feedback"
-                    role="group"
-                    aria-label="Rate result relevance"
-                  >
-                    {FEEDBACK_VOTES.map(({ value, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={`message-search-vote${chunk.feedback === value ? ' selected' : ''}`}
-                        aria-pressed={chunk.feedback === value}
-                        disabled={votingChunkId !== null}
-                        onClick={() => void voteOnResult(chunk.chunkId, value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
       {voteError && (
         <div className="message-result-error" role="alert">
           <strong>Could not save feedback</strong>

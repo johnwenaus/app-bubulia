@@ -5,6 +5,7 @@ import {
   type IMessageReadRange,
   type IMessageReadResult,
 } from '../../../shared/contracts/app-api';
+import { DEMO_MESSAGE_READ_RESULT } from '../../demo/demo-fixtures';
 import { groupMessagesByConversation } from './message-groups';
 import { formatMessageRoute } from './message-route';
 
@@ -15,6 +16,7 @@ const READ_RANGE_LABELS: Record<IMessageReadRange, string> = {
 };
 
 interface MessagesPageProps {
+  demoMode: boolean;
   result: IMessageReadResult | null;
   onResultChange: (result: IMessageReadResult) => void;
 }
@@ -30,7 +32,11 @@ function formatMessageDate(unixMilliseconds: number | null): string {
   }).format(new Date(unixMilliseconds));
 }
 
-export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
+export function MessagesPage({
+  demoMode,
+  result,
+  onResultChange,
+}: MessagesPageProps) {
   const [loading, setLoading] = useState(false);
   const [readRange, setReadRange] =
     useState<IMessageReadRange>('past-24-hours');
@@ -38,7 +44,11 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
   async function readMessages(): Promise<void> {
     setLoading(true);
     try {
-      onResultChange(await window.appBubulia.readMessages(readRange));
+      onResultChange(
+        demoMode
+          ? DEMO_MESSAGE_READ_RESULT
+          : await window.appBubulia.readMessages(readRange),
+      );
     } catch (error) {
       onResultChange({
         status: 'unavailable',

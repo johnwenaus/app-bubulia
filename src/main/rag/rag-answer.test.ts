@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IRetrievedMessageChunk } from '../../shared/contracts/app-api';
+import type {
+  IMessageChatMessage,
+  IRetrievedMessageChunk,
+} from '../../shared/contracts/app-api';
 import { RagAnswerService } from './rag-answer';
 
 function createChunk(index: number): IRetrievedMessageChunk {
@@ -34,11 +37,46 @@ describe('RagAnswerService', () => {
     await expect(service.answer('When is dinner?')).resolves.toEqual({
       answer: 'Dinner is at six [imessage:1].',
       chunks: chunks.slice(0, 50),
+      retrievalQuery: 'When is dinner?',
     });
     expect(generateAnswer).toHaveBeenCalledWith(
       'saved-key',
       'When is dinner?',
       chunks.slice(0, 50),
+      [],
+    );
+  });
+
+  it('uses recent user messages to retrieve evidence for follow-up questions', async () => {
+    const history: IMessageChatMessage[] = [
+      { role: 'user', content: 'When did we decide to have dinner?' },
+      { role: 'assistant', content: 'At six [imessage:1].' },
+    ];
+    const chunks = [createChunk(1)];
+    const retrieval = { search: vi.fn(async () => ({ chunks })) };
+    const generateAnswer = vi.fn(async () => 'Friday at six [imessage:1].');
+    const service = new RagAnswerService(
+      retrieval,
+      { getApiKey: vi.fn(async () => 'saved-key') },
+      generateAnswer,
+    );
+
+    await expect(
+      service.answer('What about Friday?', history),
+    ).resolves.toEqual({
+      answer: 'Friday at six [imessage:1].',
+      chunks,
+      retrievalQuery:
+        'When did we decide to have dinner?\nWhat about Friday?',
+    });
+    expect(retrieval.search).toHaveBeenCalledWith(
+      'When did we decide to have dinner?\nWhat about Friday?',
+    );
+    expect(generateAnswer).toHaveBeenCalledWith(
+      'saved-key',
+      'What about Friday?',
+      chunks,
+      history,
     );
   });
 
@@ -54,6 +92,7 @@ describe('RagAnswerService', () => {
     await expect(service.answer('When is dinner?')).resolves.toEqual({
       answer: 'No relevant messages were found in your local archive.',
       chunks: [],
+      retrievalQuery: 'When is dinner?',
     });
     expect(apiKeyStore.getApiKey).not.toHaveBeenCalled();
     expect(generateAnswer).not.toHaveBeenCalled();
