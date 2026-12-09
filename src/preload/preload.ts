@@ -1,11 +1,48 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppApi } from '../shared/contracts/app-api';
+import type {
+  AppApi,
+  IMessageFullHistoryProgress,
+} from '../shared/contracts/app-api';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 
 const appApi: AppApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
+  getClaudeApiKeyStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.getClaudeApiKeyStatus),
+  saveClaudeApiKey: (apiKey) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveClaudeApiKey, apiKey),
+  deleteClaudeApiKey: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.deleteClaudeApiKey),
   readMessages: (range) =>
     ipcRenderer.invoke(IPC_CHANNELS.readMessages, range),
+  readAllMessages: () => ipcRenderer.invoke(IPC_CHANNELS.readAllMessages),
+  onFullHistoryProgress: (listener) => {
+    const handleProgress = (
+      _event: Electron.IpcRendererEvent,
+      progress: IMessageFullHistoryProgress,
+    ) => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.fullHistoryProgress, handleProgress);
+    return () =>
+      ipcRenderer.removeListener(
+        IPC_CHANNELS.fullHistoryProgress,
+        handleProgress,
+      );
+  },
+  searchMessages: (query) =>
+    ipcRenderer.invoke(IPC_CHANNELS.searchMessages, query),
+  answerWithClaude: (query, consentToSend) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.answerWithClaude,
+      query,
+      consentToSend,
+    ),
+  voteOnMessageSearchResult: (query, chunkId, vote) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.voteOnMessageSearchResult,
+      query,
+      chunkId,
+      vote,
+    ),
 };
 
 contextBridge.exposeInMainWorld('appBubulia', appApi);

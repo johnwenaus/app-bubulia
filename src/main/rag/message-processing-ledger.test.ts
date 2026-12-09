@@ -3,7 +3,10 @@ import type { IMessagePreview } from '../../shared/contracts/app-api';
 import { chunkMessages } from './message-chunker';
 import { MessageProcessingLedger } from './message-processing-ledger';
 
-function createMessage(text: string): IMessagePreview {
+function createMessage(
+  text: string,
+  overrides: Partial<IMessagePreview> = {},
+): IMessagePreview {
   return {
     id: 123,
     sourceId: 'imessage:123',
@@ -14,6 +17,7 @@ function createMessage(text: string): IMessagePreview {
     contactName: null,
     chatName: null,
     conversationId: 'chat-123',
+    ...overrides,
   };
 }
 
@@ -115,6 +119,98 @@ describe('MessageProcessingLedger', () => {
     expect(chunks.map((chunk) => chunk.chunkIndex)).toEqual(
       chunks.map((_, index) => index),
     );
+    ledger.close();
+  });
+
+  it('filters keyword candidates by contact and date and stores query-specific votes', () => {
+    const ledger = new MessageProcessingLedger(':memory:');
+    const now = 1_800_000_000_000;
+    const messages = [
+      createMessage('IXL completed at P.9 on Monday', {
+        id: 123,
+        sourceId: 'imessage:123',
+        contactName: 'Margaret',
+        appleDate: now - 2 * 24 * 60 * 60 * 1000,
+      }),
+      createMessage('IXL work update with P.9', {
+        id: 456,
+        sourceId: 'imessage:456',
+        contactName: 'Previous Manager',
+        appleDate: now - 24 * 60 * 60 * 1000,
+      }),
+      createMessage('IXL reminder from me', {
+        id: 789,
+        sourceId: 'imessage:789',
+        contactName: 'Margaret',
+        isFromMe: true,
+        appleDate: now - 24 * 60 * 60 * 1000,
+      }),
+    ];
+    const chunks = messages.flatMap((message) => chunkMessages([message]));
+    ledger.recordAndChunkMessages(messages, chunks, now);
+
+    for (const message of messages) {
+      const record = ledger.getRecord(message.sourceId);
+      const messageChunks = ledger.getMessageChunks(message.sourceId);
+      if (!record || messageChunks.length !== 1) {
+        throw new Error('Expected the test message to have one chunk.');
+      }
+      const chunk = messageChunks[0];
+      if (!chunk) {
+        throw new Error('Expected the test chunk to exist.');
+      }
+      expect(
+        ledger.storeMessageChunkEmbeddings(
+          message.sourceId,
+          record.contentHash,
+          [
+            {
+              chunkId: chunk.chunkId,
+              sourceId: message.sourceId,
+              contentHash: record.contentHash,
+              vector: [0.1, 0.2],
+            },
+          ],
+          now,
+        ),
+      ).toBe(true);
+      expect(
+        ledger.markMessageVectorStoreComplete(
+          message.sourceId,
+          record.contentHash,
+          [chunk.chunkId],
+          now,
+        ),
+      ).toBe(true);
+    }
+
+    const filters = {
+      afterMs: now - 7 * 24 * 60 * 60 * 1000,
+      beforeMs: now,
+      contactNames: ['margaret'],
+    };
+    expect(ledger.findSearchSourceIds(filters)).toEqual(['imessage:123']);
+    expect(
+      ledger.searchKeywordMessageChunks(
+        ['ixl', 'p.9'],
+        filters,
+        10,
+      ).map(({ sourceId, keywordScore }) => ({ sourceId, keywordScore })),
+    ).toEqual([{ sourceId: 'imessage:123', keywordScore: 2 }]);
+
+    const chunkId = ledger.getMessageChunks('imessage:123')[0]?.chunkId;
+    if (!chunkId) {
+      throw new Error('Expected a chunk ID for the feedback test.');
+    }
+    ledger.recordMessageSearchFeedback('IXL last week', chunkId, 'neutral', now);
+    expect(
+      ledger.getMessageSearchFeedback('ixl last week', [chunkId]).get(chunkId),
+    ).toBe('neutral');
+    expect(
+      ledger.getMessageSearchFeedback('different query', [chunkId]).has(
+        chunkId,
+      ),
+    ).toBe(false);
     ledger.close();
   });
 });

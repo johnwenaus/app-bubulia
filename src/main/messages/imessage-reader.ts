@@ -7,6 +7,8 @@ import {
   type SQLOutputValue,
 } from 'node:sqlite';
 import type {
+  IMessageFullHistoryProgress,
+  IMessageFullHistoryReadResult,
   IMessagePreview,
   IMessageReadRange,
   IMessageReadResult,
@@ -19,6 +21,7 @@ import {
 const APPLE_EPOCH_UNIX_SECONDS = 978_307_200;
 const APPLE_EPOCH_UNIX_MILLISECONDS = APPLE_EPOCH_UNIX_SECONDS * 1000;
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+const FULL_HISTORY_BATCH_SIZE = 250;
 
 const READ_RANGE_MILLISECONDS: Record<IMessageReadRange, number> = {
   'past-24-hours': DAY_IN_MILLISECONDS,
@@ -122,6 +125,32 @@ function toMessagePreview(
   };
 }
 
+async function addContactNames(
+  messages: IMessagePreview[],
+): Promise<string | undefined> {
+  const contactRead = await readContactNames(
+    messages.flatMap((message) =>
+      [message.handle, message.chatName, message.conversationId].filter(
+        (identifier): identifier is string => identifier !== null,
+      ),
+    ),
+  );
+  for (const message of messages) {
+    message.contactName =
+      [
+        message.handle,
+        message.chatName,
+        message.conversationId,
+      ]
+        .filter((identifier): identifier is string => identifier !== null)
+        .map((identifier) =>
+          contactRead.names.get(normalizeContactIdentifier(identifier)),
+        )
+        .find((name) => name !== undefined) ?? null;
+  }
+  return contactRead.warning;
+}
+
 async function readMessages(
   sql: string,
   parameters: SQLInputValue[],
@@ -152,32 +181,12 @@ async function readMessages(
     statement.setReadBigInts(true);
     const rows = statement.all(...parameters);
     const messages = rows.map(toMessagePreview);
-    const contactRead = await readContactNames(
-      messages.flatMap((message) =>
-        [message.handle, message.chatName, message.conversationId].filter(
-          (identifier): identifier is string => identifier !== null,
-        ),
-      ),
-    );
-    for (const message of messages) {
-      message.contactName = [
-        message.handle,
-        message.chatName,
-        message.conversationId,
-      ]
-        .filter((identifier): identifier is string => identifier !== null)
-        .map((identifier) =>
-          contactRead.names.get(normalizeContactIdentifier(identifier)),
-        )
-        .find((name) => name !== undefined) ?? null;
-    }
+    const contactNamesWarning = await addContactNames(messages);
 
     return {
       status: 'connected',
       messages,
-      ...(contactRead.warning
-        ? { contactNamesWarning: contactRead.warning }
-        : {}),
+      ...(contactNamesWarning ? { contactNamesWarning } : {}),
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -202,6 +211,147 @@ async function readMessages(
       messages: [],
       error: `Could not query the iMessage database: ${detail}`,
     };
+  } finally {
+    database?.close();
+  }
+}
+
+function getFullHistoryReadFailure(
+  error: unknown,
+  processedCount: number,
+  totalCount: number,
+): IMessageFullHistoryReadResult {
+  const detail = error instanceof Error ? error.message : String(error);
+  const message = detail.toLowerCase();
+  if (
+    message.includes('authorization denied') ||
+    message.includes('operation not permitted') ||
+    message.includes('not authorized') ||
+    message.includes('permission denied')
+  ) {
+    return {
+      status: 'permission_denied',
+      processedCount,
+      totalCount,
+      error:
+        'macOS denied access. Grant Full Disk Access to the app, then fully quit and reopen it.',
+    };
+  }
+
+  return {
+    status: 'unavailable',
+    processedCount,
+    totalCount,
+    error: `Could not read the iMessage database: ${detail}`,
+  };
+}
+
+export async function readAllMessagesInBatches(
+  processBatch: (
+    messages: IMessagePreview[],
+    progress: IMessageFullHistoryProgress,
+  ) => Promise<void>,
+  databasePath = join(homedir(), 'Library', 'Messages', 'chat.db'),
+): Promise<IMessageFullHistoryReadResult> {
+  try {
+    await access(databasePath, constants.R_OK);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return {
+      status: code === 'ENOENT' ? 'not_found' : 'permission_denied',
+      processedCount: 0,
+      totalCount: 0,
+      error:
+        code === 'ENOENT'
+          ? 'iMessage database was not found at ~/Library/Messages/chat.db.'
+          : 'macOS is not allowing access to the iMessage database.',
+    };
+  }
+
+  let database: DatabaseSync | undefined;
+  let processedCount = 0;
+  let totalCount = 0;
+  let processingBatch = false;
+  const contactWarnings = new Set<string>();
+
+  try {
+    database = new DatabaseSync(databasePath, { readOnly: true });
+    const countRow = database
+      .prepare('SELECT COUNT(*) AS count FROM message;')
+      .get();
+    const count = countRow?.count;
+    if (typeof count !== 'number' && typeof count !== 'bigint') {
+      throw new Error('Could not determine the number of Messages records.');
+    }
+    totalCount = Number(count);
+    if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
+      throw new Error('The Messages database returned an invalid record count.');
+    }
+
+    const statement = database.prepare(`
+      ${MESSAGE_SELECT}
+      WHERE m.ROWID IN (
+        SELECT ROWID
+        FROM message
+        WHERE ROWID > ?
+        ORDER BY ROWID ASC
+        LIMIT ?
+      )
+      ORDER BY m.ROWID ASC;
+    `);
+    statement.setReadBigInts(true);
+    let lastRowId = 0n;
+
+    while (true) {
+      const rows = statement.all(lastRowId, FULL_HISTORY_BATCH_SIZE);
+      if (rows.length === 0) {
+        break;
+      }
+
+      const lastRow = rows.at(-1);
+      if (
+        !lastRow ||
+        (typeof lastRow.id !== 'bigint' && typeof lastRow.id !== 'number')
+      ) {
+        throw new Error('Unexpected row ID in the iMessage database.');
+      }
+      lastRowId =
+        typeof lastRow.id === 'bigint' ? lastRow.id : BigInt(lastRow.id);
+
+      const messagesBySourceId = new Map<string, IMessagePreview>();
+      for (const row of rows) {
+        const message = toMessagePreview(row);
+        messagesBySourceId.set(message.sourceId, message);
+      }
+      const messages = [...messagesBySourceId.values()];
+      const warning = await addContactNames(messages);
+      if (warning) {
+        contactWarnings.add(warning);
+      }
+
+      const progress = {
+        processedCount: processedCount + messages.length,
+        totalCount,
+      };
+      processingBatch = true;
+      await processBatch(messages, progress);
+      processingBatch = false;
+      processedCount = progress.processedCount;
+    }
+
+    return {
+      status: 'connected',
+      processedCount,
+      totalCount,
+      ...(contactWarnings.size > 0
+        ? { contactNamesWarning: [...contactWarnings].join(' ') }
+        : {}),
+    };
+  } catch (error) {
+    if (processingBatch) {
+      throw error;
+    }
+    return getFullHistoryReadFailure(error, processedCount, totalCount);
   } finally {
     database?.close();
   }

@@ -56,11 +56,11 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
       <p className="eyebrow">MESSAGE CONNECTION</p>
       <div className="messages-header">
         <div>
-          <h2>Read a private iMessage preview.</h2>
+          <h2>Read and index local iMessages.</h2>
           <p>
-            Reads available local messages from the {READ_RANGE_LABELS[readRange]}
-            and saves unchunked messages as local text chunks. The source
-            Messages database is never modified.
+            Reads messages from the {READ_RANGE_LABELS[readRange]} and saves
+            unchunked content locally. The source Messages database is never
+            modified.
           </p>
         </div>
         <div className="messages-controls">
@@ -147,9 +147,7 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
         </div>
       )}
 
-      {!result && (
-        <span className="feature-badge">Not connected</span>
-      )}
+      {!result && <span className="feature-badge">Not connected</span>}
     </section>
   );
 }

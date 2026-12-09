@@ -1,12 +1,18 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { registerIpcHandlers } from './ipc/register-handlers';
-import { readMessagesFromPast24Hours } from './messages/imessage-reader';
+import {
+  readMessagesFromPast24Hours,
+  readMessagesFromRange,
+} from './messages/imessage-reader';
 import { startIMessageScheduler } from './messages/imessage-scheduler';
 import { RagIngestionService } from './rag/rag-ingestion';
 import { MessageProcessingLedger } from './rag/message-processing-ledger';
 import { createLocalMessageEmbedder } from './rag/message-embedder';
 import { createLanceDbMessageStore } from './rag/lancedb-message-store';
+import { RagRetrievalService } from './rag/rag-retrieval';
+import { RagAnswerService } from './rag/rag-answer';
+import { ClaudeApiKeyStore } from './settings/claude-api-key-store';
 import { createMainWindow } from './windows/create-main-window';
 
 function openMainWindow(): void {
@@ -22,12 +28,32 @@ void app
     const vectorStore = await createLanceDbMessageStore(
       join(app.getPath('userData'), 'lancedb'),
     );
+    const embedder = createLocalMessageEmbedder(
+      join(app.getPath('userData'), 'models'),
+    );
     const ragIngestion = new RagIngestionService(
       ledger,
-      createLocalMessageEmbedder(join(app.getPath('userData'), 'models')),
+      embedder,
       vectorStore,
     );
-    registerIpcHandlers(ragIngestion);
+    const ragRetrieval = new RagRetrievalService(
+      embedder,
+      vectorStore,
+      ledger,
+      (range) =>
+        ragIngestion.ingest(() => readMessagesFromRange(range)),
+    );
+    const claudeApiKeyStore = new ClaudeApiKeyStore(
+      join(app.getPath('userData'), 'claude-api-key.enc'),
+      safeStorage,
+    );
+    const ragAnswer = new RagAnswerService(ragRetrieval, claudeApiKeyStore);
+    registerIpcHandlers(
+      ragIngestion,
+      ragRetrieval,
+      claudeApiKeyStore,
+      ragAnswer,
+    );
     openMainWindow();
     const stopIMessageScheduler = startIMessageScheduler(() =>
       ragIngestion.ingest(readMessagesFromPast24Hours),

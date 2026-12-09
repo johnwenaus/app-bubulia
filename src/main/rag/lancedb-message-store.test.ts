@@ -20,6 +20,7 @@ describe('LanceDB message store', () => {
     const databasePath = join(temporaryDirectory, 'database');
     const store = await createLanceDbMessageStore(databasePath);
 
+    expect(await store.hasMessageChunks()).toBe(false);
     await store.storeMessageChunks('imessage:123', [
       {
         chunkId: 'imessage:123:hash:0',
@@ -38,6 +39,21 @@ describe('LanceDB message store', () => {
         text: 'Old second chunk',
         vector: [0.3, 0.4],
         createdAtMs: 100,
+      },
+    ]);
+
+    expect(await store.hasMessageChunks()).toBe(true);
+    await expect(
+      store.searchMessageChunks([0.11, 0.19], 1),
+    ).resolves.toEqual([
+      {
+        chunkId: 'imessage:123:hash:0',
+        sourceId: 'imessage:123',
+        chunkIndex: 0,
+        text: 'Old first chunk',
+        contactName: null,
+        messageDateMs: null,
+        feedback: null,
       },
     ]);
 
@@ -78,7 +94,32 @@ describe('LanceDB message store', () => {
       expect(rows[0]?.vector.get(1)).toBeCloseTo(0.6);
     } finally {
       connection.close();
-      store.close?.();
     }
+
+    await store.storeMessageChunks('imessage:456', [
+      {
+        chunkId: 'imessage:456:hash:0',
+        sourceId: 'imessage:456',
+        chunkIndex: 0,
+        contentHash: 'hash',
+        text: 'Different sender',
+        vector: [0.9, 0.9],
+        createdAtMs: 300,
+      },
+    ]);
+    await expect(
+      store.searchMessageChunks([0.9, 0.9], 10, ['imessage:123']),
+    ).resolves.toEqual([
+      {
+        chunkId: 'imessage:123:new-hash:0',
+        sourceId: 'imessage:123',
+        chunkIndex: 0,
+        text: 'Updated chunk after retry',
+        contactName: null,
+        messageDateMs: null,
+        feedback: null,
+      },
+    ]);
+    store.close?.();
   });
 });

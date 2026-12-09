@@ -17,7 +17,10 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
   - Use <span style="color: #ffff00">shadcn/ui</span> with <span style="color: #ffff00">Tailwind CSS</span> for customizable, non-native macOS controls.
 - **AI**
   - Use <span style="color: #ffff00">Vercel AI SDK</span> with <span style="color: #ffff00">@ai-sdk/anthropic</span> to call Claude.
-  - Keep the API key out of the renderer and store it securely.
+  - Keep the API key out of the renderer and store it securely in
+    `claude-api-key.enc` under Electron's `app.getPath('userData')` directory
+    using Electron secure storage. When secure storage is unavailable, saving
+    and answering must fail explicitly rather than storing the key insecurely.
   - Claude requests send relevant message content to Anthropic; disclose this and get user consent.
   - <span style="color: #ffff00">RAG (retrieval-augmented generation)</span>
     - <span style="color: #ffff00">Chunk storage</span>: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
@@ -28,37 +31,21 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
   - Use <span style="color: #ffff00">Vitest</span> for unit tests.
 
 ## First feature
-Read all iMessages from the rolling past 24 hours on app startup and every hour while the app is running. When manually requested from the iMessage screen, allow the user to select the rolling past 24 hours, past week, or past month (30 days), and show an in-progress state until the read finishes. Reads skip messages already chunked. Later, support RAG search, identify family schedule changes, and update the family calendar. Make monitoring frequency and calendar access clear to the user.
+Read all iMessages from the rolling past 24 hours on app startup and every hour while the app is running. When manually requested from the iMessage screen, allow the user to select the rolling past 24 hours, past week, or past month (30 days). Reads skip messages already processed. Message retrieval and evidence-grounded answer generation are implemented; later, identify family schedule changes and update the family calendar. Make monitoring frequency and calendar access clear to the user.
 
 ## RAG
 
-Retrieval-augmented generation (RAG) finds relevant information in the local
-message archive and supplies it to an AI model as evidence for an answer.
+The RAG process is local-first: iMessage text is read, chunked, embedded, and
+retrieved in the Electron main process. The macOS Messages database remains
+read-only, and message content is sent to Claude only after explicit consent.
 
-<details>
+#### Ingestion
 
-<summary><span style="color: #ffff00">Pipeline</span> - Planned RAG flow: read, chunk, embed, retrieve, then send relevant chunks to Claude.</summary>
-<br />
-
-The planned ingestion and query flows are:
-
-Ingestion:
-
-`imessage-reader` → `message-chunker` → local embeddings → LanceDB storage
-
-Query:
-
-user question → relevant chunks retrieved from LanceDB → relevant chunks sent to Claude
-
-The reader, chunker, and embedding stages are implemented. Chunk text and
-embeddings are retained in SQLite, and storage into LanceDB is implemented.
-Query-time retrieval is still planned. The SQLite processing ledger tracks
-progress across ingestion stages; a message is marked `processed` only after
-its current chunks have been written to LanceDB.
-
-
-<br />
-</details>
+Serially read selected messages, upsert source metadata and a SHA-256
+fingerprint in SQLite, chunk changed/pending messages, embed with
+`Xenova/all-MiniLM-L6-v2` locally, and merge 384-dimensional vectors plus text
+into LanceDB. Chunk IDs are stable merge keys. Each message is marked processed
+only after its current chunks are stored.
 
 <details>
 
@@ -172,21 +159,6 @@ mechanism.
 
 <details>
 
-<summary><span style="color: #ffff00">Retrieval</span> - Planned query-time search over the LanceDB chunk collection.</summary>
-<br />
-
-At query time, the app will search LanceDB for relevant chunks using semantic
-vector search and keyword search, then return the matching text and source
-metadata for use as evidence in the Claude request. Retrieval is separate from
-ingestion and storage; it does not write or update stored chunks. This stage is
-not implemented yet.
-
-
-<br />
-</details>
-
-<details>
-
 <summary><span style="color: #ffff00">Processing ledger</span> - Tracks message progress locally; messages are processed only after all downstream stages succeed.</summary>
 <br />
 
@@ -205,6 +177,11 @@ source database remains read-only.
 | `source_id` | `TEXT PRIMARY KEY` | Stable iMessage source ID, such as `imessage:123`. |
 | `content_hash` | `TEXT` | SHA-256 fingerprint of message text and processing-relevant metadata. |
 | `message_date_ms` | `INTEGER` | Message timestamp in Unix milliseconds. |
+| `handle` | `TEXT NULL` | iMessage sender handle. |
+| `contact_name` | `TEXT NULL` | Locally resolved sender/contact name. |
+| `chat_name` | `TEXT NULL` | Conversation display name. |
+| `conversation_id` | `TEXT NULL` | Stable iMessage conversation identifier. |
+| `is_from_me` | `INTEGER NULL` | Whether the message was sent by the local user. |
 | `status` | `TEXT` | `pending` until all chunks are stored in LanceDB, then `processed`. |
 | `first_seen_at_ms` | `INTEGER` | When this app first observed the message. |
 | `last_seen_at_ms` | `INTEGER` | Most recent successful manual or scheduled read that observed it. |
@@ -223,11 +200,79 @@ failed write does not mark a message as chunked.
 dimension for each `chunk_id`. Embeddings are saved per message in a transaction
 and `embedded_at_ms` is set only when all current chunks have vectors.
 
+`message_search_feedback` stores the latest `up`, `down`, or `neutral` vote for
+each query/chunk pair. The query is stored as a SHA-256 hash; votes stay local
+and are not used to change ranking.
+
 <br />
 </details>
 
+#### Retrieval
+
+Parse date/contact constraints, refresh the relevant local window, and identify
+eligible source IDs in SQLite. Embed the question locally, search LanceDB
+semantically and SQLite by keywords, filter by sender/date, and combine results
+with reciprocal-rank fusion. Return up to 200 source messages, represented by
+their highest-ranked chunk.
+
+<details>
+
+<summary><span style="color: #ffff00">Retrieval</span> - Hybrid semantic and keyword search with local sender/date filtering.</summary>
+<br />
+
+At query time, the app parses supported relative date phrases (for example,
+"last week" means the trailing seven days) and recognized contact names.
+Constrained queries refresh the corresponding rolling message window so sender
+and date metadata is current. The local SQLite ledger filters eligible source
+messages before vector ranking; exact keyword candidates are searched from the
+ledger, then combined with LanceDB semantic results using reciprocal-rank
+fusion. Up to 200 distinct source messages are returned with sender, date, and
+source metadata, represented by each message's highest-ranked matching chunk.
+Search feedback is saved locally per query and chunk. Retrieval and filtering
+run locally and do not update stored chunks. Answer generation is a separate
+step: it sends only the question and up to 50 top-ranked excerpts to Claude
+Haiku 5.5 after per-query consent.
+The current search question is persisted locally and restored after app
+restart; generated answers and displayed evidence are not persisted.
+
+
+<br />
+</details>
+
+#### Answer generation
+
+Require the unchecked consent control to be enabled, select up to 50 ranked
+chunks, and send JSON evidence with source ID, sender, date, and text to Claude
+Haiku 5.5. Claude must answer only from the evidence, cite `[sourceId]`, and say
+when evidence is insufficient. Output is limited to 512 tokens; no remote
+request is made without consent or matching results.
+
+<details>
+
+<summary><span style="color: #ffff00">Augment &amp; Generation</span></summary>
+<br />
+
+The answer request includes the question and at most 50 top-ranked retrieved
+chunks, each with its source ID, sender, date, and text. The main process loads
+the API key from secure storage and calls Claude Haiku 5.5 through the Vercel
+AI SDK; the renderer never receives the key.
+
+Claude is instructed to treat message text as untrusted evidence, answer only
+from the supplied chunks, cite factual claims with `[sourceId]`, and state when
+evidence is insufficient or conflicting. Output is limited to 512 tokens. If
+retrieval returns no chunks, the app responds locally without calling
+Anthropic.
+
+<br />
+</details>
+
+The React renderer does not receive the API key or own RAG state. Search
+questions and votes are stored locally; answers and evidence are not persisted.
+
 ## Later features
-Appointments, job checks, reminders, and email grouping.
+Appointments, family-schedule extraction, job checks, reminders, and email
+grouping. Calendar event drafts and Zod validation are represented in shared
+code, but macOS Calendar access and reviewed event creation are not implemented.
 
 ## Design
 Start with a small, native-feeling Mac app. Keep messages as source records; use the SQLite ledger to identify pending or changed messages, chunk each message once, embed locally, retrieve relevant chunks, and send only those to Claude with message IDs and timestamps for source references. Separate message monitoring, event extraction, and calendar updates so each can be tested independently. Handle ambiguous details safely rather than silently creating incorrect events.

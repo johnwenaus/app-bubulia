@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import type { IMessagePreview } from '../../shared/contracts/app-api';
+import type {
+  IMessagePreview,
+  IMessageSearchFeedbackVote,
+  IRetrievedMessageChunk,
+} from '../../shared/contracts/app-api';
 import type { MessageChunk } from './message-chunker';
 
 export interface MessageProcessingRecord {
@@ -38,6 +42,88 @@ export interface MessageChunkEmbeddingRecord extends MessageChunkEmbedding {
   chunkIndex: number;
   text: string;
   createdAtMs: number;
+}
+
+export interface MessageSearchFilters {
+  afterMs?: number;
+  beforeMs?: number;
+  contactNames?: string[];
+}
+
+export interface MessageSearchSourceMetadata {
+  contactName: string | null;
+  messageDateMs: number | null;
+}
+
+export interface MessageKeywordSearchResult extends IRetrievedMessageChunk {
+  keywordScore: number;
+}
+
+function getNormalizedSearchQueryHash(query: string): string {
+  return createHash('sha256')
+    .update(query.trim().toLowerCase())
+    .digest('hex');
+}
+
+function escapeLikePattern(value: string): string {
+  return `%${value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+}
+
+function getSearchFilterClause(
+  filters: MessageSearchFilters,
+): { clause: string; parameters: (string | number)[] } {
+  const conditions: string[] = [];
+  const parameters: (string | number)[] = [];
+
+  if (filters.afterMs !== undefined) {
+    conditions.push('l.message_date_ms >= ?');
+    parameters.push(filters.afterMs);
+  }
+  if (filters.beforeMs !== undefined) {
+    conditions.push('l.message_date_ms <= ?');
+    parameters.push(filters.beforeMs);
+  }
+  if (filters.contactNames && filters.contactNames.length > 0) {
+    conditions.push(
+      `(${filters.contactNames
+        .map(() => `LOWER(l.contact_name) LIKE LOWER(?) ESCAPE '\\'`)
+        .join(' OR ')})`,
+    );
+    parameters.push(...filters.contactNames.map(escapeLikePattern));
+    conditions.push('l.is_from_me = 0');
+  }
+
+  return {
+    clause: conditions.length > 0 ? `AND ${conditions.join(' AND ')}` : '',
+    parameters,
+  };
+}
+
+function toMessageKeywordSearchResult(
+  row: Record<string, SQLOutputValue>,
+): MessageKeywordSearchResult {
+  if (
+    typeof row.chunkId !== 'string' ||
+    typeof row.sourceId !== 'string' ||
+    typeof row.chunkIndex !== 'number' ||
+    typeof row.text !== 'string' ||
+    (row.contactName !== null && typeof row.contactName !== 'string') ||
+    (row.messageDateMs !== null && typeof row.messageDateMs !== 'number') ||
+    typeof row.keywordScore !== 'number'
+  ) {
+    throw new Error('Unexpected keyword search result in the processing ledger.');
+  }
+
+  return {
+    chunkId: row.chunkId,
+    sourceId: row.sourceId,
+    chunkIndex: row.chunkIndex,
+    text: row.text,
+    contactName: row.contactName,
+    messageDateMs: row.messageDateMs,
+    keywordScore: row.keywordScore,
+    feedback: null,
+  };
 }
 
 function toProcessingRecord(
@@ -163,6 +249,11 @@ export class MessageProcessingLedger {
         source_id TEXT PRIMARY KEY NOT NULL,
         content_hash TEXT NOT NULL,
         message_date_ms INTEGER,
+        handle TEXT,
+        contact_name TEXT,
+        chat_name TEXT,
+        conversation_id TEXT,
+        is_from_me INTEGER,
         status TEXT NOT NULL DEFAULT 'pending'
           CHECK (status IN ('pending', 'processed')),
         first_seen_at_ms INTEGER NOT NULL,
@@ -191,11 +282,27 @@ export class MessageProcessingLedger {
         dimensions INTEGER NOT NULL CHECK (dimensions > 0),
         created_at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS message_search_feedback (
+        query_hash TEXT NOT NULL,
+        chunk_id TEXT NOT NULL,
+        vote TEXT NOT NULL CHECK (vote IN ('up', 'down', 'neutral')),
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (query_hash, chunk_id)
+      );
     `);
 
     this.ensureColumn('chunked_at_ms');
     this.ensureColumn('embedded_at_ms');
     this.ensureColumn('vector_stored_at_ms');
+    this.ensureColumn('handle', 'TEXT');
+    this.ensureColumn('contact_name', 'TEXT');
+    this.ensureColumn('chat_name', 'TEXT');
+    this.ensureColumn('conversation_id', 'TEXT');
+    this.ensureColumn('is_from_me', 'INTEGER');
+    this.database.exec(`
+      CREATE INDEX IF NOT EXISTS message_processing_ledger_search_idx
+        ON message_processing_ledger(message_date_ms, contact_name, is_from_me);
+    `);
   }
 
   recordAndChunkMessages(
@@ -241,10 +348,15 @@ export class MessageProcessingLedger {
         source_id,
         content_hash,
         message_date_ms,
+        handle,
+        contact_name,
+        chat_name,
+        conversation_id,
+        is_from_me,
         status,
         first_seen_at_ms,
         last_seen_at_ms
-      ) VALUES (?, ?, ?, 'pending', ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       ON CONFLICT(source_id) DO UPDATE SET
         status = CASE
           WHEN message_processing_ledger.content_hash != excluded.content_hash
@@ -273,6 +385,11 @@ export class MessageProcessingLedger {
         END,
         content_hash = excluded.content_hash,
         message_date_ms = excluded.message_date_ms,
+        handle = excluded.handle,
+        contact_name = excluded.contact_name,
+        chat_name = excluded.chat_name,
+        conversation_id = excluded.conversation_id,
+        is_from_me = excluded.is_from_me,
         last_seen_at_ms = excluded.last_seen_at_ms;
     `);
 
@@ -288,6 +405,11 @@ export class MessageProcessingLedger {
         message.sourceId,
         contentHash,
         message.appleDate,
+        message.handle,
+        message.contactName,
+        message.chatName,
+        message.conversationId,
+        Number(message.isFromMe),
         seenAtMs,
         seenAtMs,
       );
@@ -454,6 +576,179 @@ export class MessageProcessingLedger {
       `)
       .all()
       .map(toMessageChunkEmbeddingRecord);
+  }
+
+  findSearchSourceIds(filters: MessageSearchFilters): string[] {
+    const filter = getSearchFilterClause(filters);
+    return this.database
+      .prepare(`
+        SELECT l.source_id
+        FROM message_processing_ledger l
+        WHERE l.status = 'processed'
+          AND l.vector_stored_at_ms IS NOT NULL
+          ${filter.clause}
+        ORDER BY l.message_date_ms DESC;
+      `)
+      .all(...filter.parameters)
+      .map((row) => {
+        if (typeof row.source_id !== 'string') {
+          throw new Error('Unexpected source ID in message search metadata.');
+        }
+        return row.source_id;
+      });
+  }
+
+  getSearchContactNames(): string[] {
+    return this.database
+      .prepare(`
+        SELECT DISTINCT contact_name
+        FROM message_processing_ledger
+        WHERE contact_name IS NOT NULL AND contact_name != '';
+      `)
+      .all()
+      .map((row) => {
+        if (typeof row.contact_name !== 'string') {
+          throw new Error('Unexpected contact name in message search metadata.');
+        }
+        return row.contact_name;
+      });
+  }
+
+  searchKeywordMessageChunks(
+    terms: string[],
+    filters: MessageSearchFilters,
+    limit: number,
+  ): MessageKeywordSearchResult[] {
+    const uniqueTerms = [...new Set(terms.map((term) => term.toLowerCase()))];
+    if (uniqueTerms.length === 0) {
+      return [];
+    }
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error('Invalid keyword search limit.');
+    }
+
+    const patterns = uniqueTerms.map(escapeLikePattern);
+    const termConditions = uniqueTerms
+      .map(() => `LOWER(c.text) LIKE LOWER(?) ESCAPE '\\'`)
+      .join(' OR ');
+    const scoreExpression = uniqueTerms
+      .map(
+        () =>
+          `(CASE WHEN LOWER(c.text) LIKE LOWER(?) ESCAPE '\\' THEN 1 ELSE 0 END)`,
+      )
+      .join(' + ');
+    const filter = getSearchFilterClause(filters);
+    const rows = this.database
+      .prepare(`
+        SELECT
+          c.chunk_id AS chunkId,
+          c.source_id AS sourceId,
+          c.chunk_index AS chunkIndex,
+          c.text,
+          l.contact_name AS contactName,
+          l.message_date_ms AS messageDateMs,
+          (${scoreExpression}) AS keywordScore
+        FROM message_chunks c
+        JOIN message_processing_ledger l ON l.source_id = c.source_id
+        WHERE l.status = 'processed'
+          AND l.vector_stored_at_ms IS NOT NULL
+          AND l.content_hash = c.content_hash
+          ${filter.clause}
+          AND (${termConditions})
+        ORDER BY keywordScore DESC, l.message_date_ms DESC
+        LIMIT ?;
+      `)
+      .all(...patterns, ...filter.parameters, ...patterns, limit);
+    return rows.map(toMessageKeywordSearchResult);
+  }
+
+  getMessageSearchMetadata(
+    sourceIds: string[],
+  ): Map<string, MessageSearchSourceMetadata> {
+    if (sourceIds.length === 0) {
+      return new Map();
+    }
+
+    const placeholders = sourceIds.map(() => '?').join(', ');
+    const rows = this.database
+      .prepare(`
+        SELECT
+          source_id AS sourceId,
+          contact_name AS contactName,
+          message_date_ms AS messageDateMs
+        FROM message_processing_ledger
+        WHERE source_id IN (${placeholders});
+      `)
+      .all(...sourceIds);
+    const metadata = new Map<string, MessageSearchSourceMetadata>();
+    for (const row of rows) {
+      if (
+        typeof row.sourceId !== 'string' ||
+        (row.contactName !== null && typeof row.contactName !== 'string') ||
+        (row.messageDateMs !== null && typeof row.messageDateMs !== 'number')
+      ) {
+        throw new Error('Unexpected source metadata in the processing ledger.');
+      }
+      metadata.set(row.sourceId, {
+        contactName: row.contactName,
+        messageDateMs: row.messageDateMs,
+      });
+    }
+    return metadata;
+  }
+
+  getMessageSearchFeedback(
+    query: string,
+    chunkIds: string[],
+  ): Map<string, IMessageSearchFeedbackVote> {
+    if (chunkIds.length === 0) {
+      return new Map();
+    }
+
+    const placeholders = chunkIds.map(() => '?').join(', ');
+    const rows = this.database
+      .prepare(`
+        SELECT chunk_id AS chunkId, vote
+        FROM message_search_feedback
+        WHERE query_hash = ? AND chunk_id IN (${placeholders});
+      `)
+      .all(getNormalizedSearchQueryHash(query), ...chunkIds);
+    const feedback = new Map<string, IMessageSearchFeedbackVote>();
+    for (const row of rows) {
+      if (
+        typeof row.chunkId !== 'string' ||
+        (row.vote !== 'up' && row.vote !== 'down' && row.vote !== 'neutral')
+      ) {
+        throw new Error('Unexpected message search feedback in the ledger.');
+      }
+      feedback.set(row.chunkId, row.vote);
+    }
+    return feedback;
+  }
+
+  recordMessageSearchFeedback(
+    query: string,
+    chunkId: string,
+    vote: IMessageSearchFeedbackVote,
+    updatedAtMs = Date.now(),
+  ): void {
+    const chunk = this.database
+      .prepare('SELECT 1 FROM message_chunks WHERE chunk_id = ?;')
+      .get(chunkId);
+    if (!chunk) {
+      throw new Error('Cannot vote on a message chunk that was not indexed.');
+    }
+
+    this.database
+      .prepare(`
+        INSERT INTO message_search_feedback (
+          query_hash, chunk_id, vote, updated_at_ms
+        ) VALUES (?, ?, ?, ?)
+        ON CONFLICT(query_hash, chunk_id) DO UPDATE SET
+          vote = excluded.vote,
+          updated_at_ms = excluded.updated_at_ms;
+      `)
+      .run(getNormalizedSearchQueryHash(query), chunkId, vote, updatedAtMs);
   }
 
   storeMessageChunkEmbeddings(
@@ -660,14 +955,17 @@ export class MessageProcessingLedger {
     this.database.close();
   }
 
-  private ensureColumn(columnName: string): void {
+  private ensureColumn(
+    columnName: string,
+    columnType: 'INTEGER' | 'TEXT' = 'INTEGER',
+  ): void {
     const columns = this.database
       .prepare('PRAGMA table_info(message_processing_ledger);')
       .all()
       .map((row) => row.name);
     if (!columns.includes(columnName)) {
       this.database.exec(
-        `ALTER TABLE message_processing_ledger ADD COLUMN ${columnName} INTEGER;`,
+        `ALTER TABLE message_processing_ledger ADD COLUMN ${columnName} ${columnType};`,
       );
     }
   }

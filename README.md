@@ -1,6 +1,6 @@
 # App Bubulia
 
-Local-first macOS personal assistant starter. It provides an Electron app shell, a secure preload bridge, and feature-oriented React screens. The iMessage screen can read a recent local preview with Full Disk Access; Calendar and message search are not implemented.
+Local-first macOS personal assistant starter. It provides an Electron app shell, a secure preload bridge, and feature-oriented React screens. The iMessage screen reads selected date ranges or all message history in batches, then locally indexes messages with Full Disk Access. Message search combines local semantic and keyword retrieval, filters by sender/date metadata, and can generate evidence-grounded answers with Claude Haiku 5.5 after explicit per-query consent. Calendar integration is not implemented.
 
 ## Documentation
 

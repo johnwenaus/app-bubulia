@@ -4,6 +4,7 @@ import { CalendarPage } from './features/calendar/CalendarPage';
 import { MessagesPage } from './features/messages/MessagesPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { SearchPage } from './features/search/SearchPage';
+import { SettingsPage } from './features/settings/SettingsPage';
 import { Sidebar } from './layout/Sidebar';
 import type { AppSection } from './navigation';
 import { APP_SECTIONS } from './navigation';
@@ -45,6 +46,7 @@ export function App() {
           )}
           {activeSection === 'calendar' && <CalendarPage />}
           {activeSection === 'search' && <SearchPage />}
+          {activeSection === 'settings' && <SettingsPage />}
         </section>
       </main>
     </div>
