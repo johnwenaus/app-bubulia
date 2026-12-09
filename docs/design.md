@@ -1,5 +1,16 @@
 # App Bubulia
 
+| Area | Technology |
+| --- | --- |
+| App | Electron, Electron Forge |
+| Language | TypeScript |
+| UI | React, shadcn/ui, Tailwind CSS |
+| Local database | SQLite |
+| RAG | Hugging Face Transformers, all-MiniLM-L6-v2, LanceDB |
+| AI API | Claude (Anthropic) |
+| Validation | Zod |
+| Testing | Vitest |
+
 ## Goal
 Build a local Mac app that acts as a personal assistant. Store app data locally and request only the system permissions needed.
 
