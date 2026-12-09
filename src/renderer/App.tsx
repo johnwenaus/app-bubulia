@@ -24,7 +24,9 @@ export function App() {
         activeSection={activeSection}
         onSectionChange={setActiveSection}
       />
-      <main className="main-content">
+      <main
+        className={`main-content${activeSection === 'search' ? ' search-layout' : ''}`}
+      >
         <header className="page-header">
           <div>
             <p className="eyebrow">PERSONAL ASSISTANT</p>
@@ -62,7 +64,9 @@ export function App() {
             />
           )}
           {activeSection === 'calendar' && <CalendarPage />}
-          {activeSection === 'search' && <SearchPage demoMode={demoMode} />}
+          <div className="search-view" hidden={activeSection !== 'search'}>
+            <SearchPage demoMode={demoMode} />
+          </div>
           {activeSection === 'settings' && <SettingsPage />}
         </section>
       </main>

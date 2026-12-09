@@ -25,8 +25,17 @@ describe('RagAnswerService', () => {
     const retrieval = { search: vi.fn(async () => ({ chunks })) };
     const apiKeyStore = { getApiKey: vi.fn(async () => 'saved-key') };
     const generateAnswer = vi.fn(
-      async (_apiKey: string, _query: string, evidence: IRetrievedMessageChunk[]) =>
-        'Dinner is at six [imessage:1].',
+      async (
+        _apiKey: string,
+        _query: string,
+        evidence: IRetrievedMessageChunk[],
+        _history: IMessageChatMessage[],
+        onToken?: (text: string) => void,
+      ) => {
+        const answer = 'Dinner is at six [imessage:1].';
+        onToken?.(answer);
+        return answer;
+      },
     );
     const service = new RagAnswerService(
       retrieval,
@@ -34,16 +43,21 @@ describe('RagAnswerService', () => {
       generateAnswer,
     );
 
-    await expect(service.answer('When is dinner?')).resolves.toEqual({
+    const onToken = vi.fn();
+    await expect(
+      service.answer('When is dinner?', [], onToken),
+    ).resolves.toEqual({
       answer: 'Dinner is at six [imessage:1].',
       chunks: chunks.slice(0, 50),
       retrievalQuery: 'When is dinner?',
     });
+    expect(onToken).toHaveBeenCalledWith('Dinner is at six [imessage:1].');
     expect(generateAnswer).toHaveBeenCalledWith(
       'saved-key',
       'When is dinner?',
       chunks.slice(0, 50),
       [],
+      onToken,
     );
   });
 
@@ -77,6 +91,7 @@ describe('RagAnswerService', () => {
       'What about Friday?',
       chunks,
       history,
+      undefined,
     );
   });
 

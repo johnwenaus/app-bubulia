@@ -246,8 +246,8 @@ step: each submitted prompt sends recent conversation context and up to 50
 top-ranked excerpts to Claude Haiku 5.5. The interface discloses this before
 the user sends a prompt.
 The current draft question is persisted locally and restored after app
-restart; chat history, generated answers, and displayed evidence are not
-persisted.
+restart; chat history, generated answers, and displayed evidence remain in
+memory while the app is open and are not persisted.
 
 
 <br />
@@ -256,19 +256,19 @@ persisted.
 #### Answer generation
 
 Each prompt triggers local retrieval and a concise, evidence-grounded answer.
-The chat keeps question history, shows only the latest answer, and lets users
-inspect the evidence sent to Claude.
+Claude's answer streams into the conversation as it is generated. Questions
+and answers remain together in chronological order, and the conversation
+scrolls to the latest turn. Users can inspect the evidence sent to Claude.
 
 <details>
 
 <summary>Chat-style question</summary>
 <br />
 
-Questions remain in chronological order in a fixed-height, scrollable area
-above the latest answer. Earlier answers stay in memory as context but are not
-displayed. Each request includes up to 10 previous exchanges; local retrieval
-uses the latest question plus up to three preceding user questions. Enter
-sends a prompt; Shift+Enter adds a newline.
+Questions and answers appear together in a scrollable conversation. Each
+request includes up to 10 previous exchanges; local retrieval uses the latest
+question plus up to three preceding user questions. Enter sends a prompt;
+Shift+Enter adds a newline.
 
 <br />
 </details>

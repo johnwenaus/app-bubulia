@@ -8,6 +8,7 @@ export const MESSAGE_SEARCH_FEEDBACK_VOTES = ['up', 'down', 'neutral'] as const;
 export const MAX_MESSAGE_SEARCH_QUERY_LENGTH = 2_000;
 export const MAX_MESSAGE_CHAT_HISTORY_MESSAGES = 20;
 export const MAX_CLAUDE_API_KEY_LENGTH = 4_096;
+export const MAX_MESSAGE_ANSWER_REQUEST_ID_LENGTH = 128;
 
 export type IMessageReadRange = (typeof IMESSAGE_READ_RANGES)[number];
 export type IMessageSearchFeedbackVote =
@@ -18,9 +19,22 @@ export interface IMessageChatMessage {
   content: string;
 }
 
+export interface IMessageAnswerToken {
+  requestId: string;
+  text: string;
+}
+
 export interface IClaudeApiKeyStatus {
   configured: boolean;
   encryptionAvailable: boolean;
+}
+
+export function isMessageAnswerRequestId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_MESSAGE_ANSWER_REQUEST_ID_LENGTH
+  );
 }
 
 export function isIMessageReadRange(value: unknown): value is IMessageReadRange {
@@ -71,7 +85,11 @@ export interface AppApi {
   answerWithClaude: (
     query: string,
     history: IMessageChatMessage[],
+    requestId: string,
   ) => Promise<IMessageAnswerResult>;
+  onClaudeAnswerToken: (
+    listener: (token: IMessageAnswerToken) => void,
+  ) => () => void;
   voteOnMessageSearchResult: (
     query: string,
     chunkId: string,

@@ -8,5 +8,6 @@ export const IPC_CHANNELS = {
   fullHistoryProgress: 'messages:read-all-history:progress',
   searchMessages: 'messages:search',
   answerWithClaude: 'messages:answer-with-claude',
+  claudeAnswerToken: 'messages:answer-with-claude:token',
   voteOnMessageSearchResult: 'messages:search:vote',
 } as const;

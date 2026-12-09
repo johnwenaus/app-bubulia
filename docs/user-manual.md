@@ -2,7 +2,7 @@
 
 ## About this version
 
-This is an early app foundation for a local-first macOS personal assistant. The iMessage screen can read a selected recent range. In the background, the app reads the rolling past 24 hours at startup and every hour while it is running. Message search combines semantic and keyword retrieval with sender/date filters and supports follow-up questions in a multi-turn chat with Claude Haiku 5.5. Calendar integration is not implemented.
+This is an early app foundation for a local-first macOS personal assistant. The iMessage screen can read a selected recent range. In the background, the app reads the rolling past 24 hours at startup and every hour while it is running. Message search combines semantic and keyword retrieval with sender/date filters and supports follow-up questions in a multi-turn chat whose Claude Haiku 5.5 answers stream into the conversation. Calendar integration is not implemented.
 
 The planned product and features are described in the [design document](design.md). For developer setup and project checks, see the [README](../README.md).
 
@@ -31,12 +31,12 @@ Use the sidebar to switch between these sections:
 - **Family calendar** — explains that calendar permissions and event updates are not available.
 - **Message search** — enter a question to retrieve relevant messages using
   semantic and exact-keyword matching, then continue with follow-up questions
-  in the same chat. Up to the previous 10 exchanges are included as context;
-  the current chat is kept in memory and is not restored after restarting the
-  app. The current draft question is saved locally; generated answers and
-  evidence are not persisted. All chat questions appear in a fixed-height,
-  scrollable area above the latest answer; previous answers remain available
-  as context but are not displayed.
+  in the same chat. Questions and answers appear together in a scrollable
+  conversation, and Claude's answer streams in as it is generated. The
+  conversation remains available when navigating to another section and back,
+  but is not restored after restarting the app. Up to the previous 10 exchanges
+  are included as context. The current draft
+  question is saved locally; generated answers and evidence are not persisted.
   Recognized contact names filter to incoming
   messages from that contact. “Last week” means the trailing seven days; “last
   month” means the trailing 30 days. Constrained searches refresh the

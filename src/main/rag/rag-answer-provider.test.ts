@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createAnthropic: vi.fn(),
-  generateText: vi.fn(),
+  streamText: vi.fn(),
   model: vi.fn(),
 }));
 
@@ -11,7 +11,7 @@ vi.mock('@ai-sdk/anthropic', () => ({
 }));
 
 vi.mock('ai', () => ({
-  generateText: mocks.generateText,
+  streamText: mocks.streamText,
 }));
 
 import { RagAnswerService } from './rag-answer';
@@ -20,10 +20,13 @@ describe('Claude answer provider configuration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.createAnthropic.mockReturnValue(mocks.model);
-    mocks.generateText.mockResolvedValue({
-      text: 'Dinner is at six [imessage:123].',
-      finishReason: 'stop',
-    });
+    mocks.streamText.mockImplementation(() => ({
+      textStream: (async function* () {
+        yield 'Dinner is ';
+        yield 'at six [imessage:123].';
+      })(),
+      finishReason: Promise.resolve('stop'),
+    }));
   });
 
   it('disables adaptive thinking to reserve the output budget for the answer', async () => {
@@ -46,12 +49,17 @@ describe('Claude answer provider configuration', () => {
       { getApiKey: vi.fn(async () => 'saved-key') },
     );
 
-    await expect(service.answer('When is dinner?')).resolves.toMatchObject({
+    const onToken = vi.fn();
+    await expect(
+      service.answer('When is dinner?', [], onToken),
+    ).resolves.toMatchObject({
       answer: 'Dinner is at six [imessage:123].',
     });
+    expect(onToken).toHaveBeenNthCalledWith(1, 'Dinner is ');
+    expect(onToken).toHaveBeenNthCalledWith(2, 'at six [imessage:123].');
     expect(mocks.createAnthropic).toHaveBeenCalledWith({ apiKey: 'saved-key' });
     expect(mocks.model).toHaveBeenCalledWith('claude-haiku-5-5');
-    expect(mocks.generateText).toHaveBeenCalledWith(
+    expect(mocks.streamText).toHaveBeenCalledWith(
       expect.objectContaining({
         maxOutputTokens: 512,
         providerOptions: {
@@ -65,10 +73,10 @@ describe('Claude answer provider configuration', () => {
   });
 
   it('reports a filtered response instead of a misleading empty-answer error', async () => {
-    mocks.generateText.mockResolvedValue({
-      text: '',
-      finishReason: 'content-filter',
-    });
+    mocks.streamText.mockImplementation(() => ({
+      textStream: (async function* () {})(),
+      finishReason: Promise.resolve('content-filter'),
+    }));
     const service = new RagAnswerService(
       {
         search: vi.fn(async () => ({

@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron';
 import {
   type IMessageReadResult,
   isClaudeApiKey,
+  isMessageAnswerRequestId,
   isIMessageReadRange,
   isMessageChatHistory,
   isMessageSearchChunkId,
@@ -69,7 +70,7 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(
     IPC_CHANNELS.answerWithClaude,
-    (_event, query: unknown, history: unknown) => {
+    (event, query: unknown, history: unknown, requestId: unknown) => {
       if (!isMessageSearchQuery(query)) {
         throw new TypeError('Enter a question of 2,000 characters or fewer.');
       }
@@ -78,8 +79,18 @@ export function registerIpcHandlers(
           'Invalid message search conversation history.',
         );
       }
+      if (!isMessageAnswerRequestId(requestId)) {
+        throw new TypeError('Invalid message answer request ID.');
+      }
 
-      return ragAnswer.answer(query, history);
+      return ragAnswer.answer(query, history, (text) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send(IPC_CHANNELS.claudeAnswerToken, {
+            requestId,
+            text,
+          });
+        }
+      });
     },
   );
   ipcMain.handle(

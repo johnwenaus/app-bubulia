@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppApi,
+  IMessageAnswerToken,
   IMessageFullHistoryProgress,
 } from '../shared/contracts/app-api';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
@@ -30,12 +31,22 @@ const appApi: AppApi = {
   },
   searchMessages: (query) =>
     ipcRenderer.invoke(IPC_CHANNELS.searchMessages, query),
-  answerWithClaude: (query, history) =>
+  answerWithClaude: (query, history, requestId) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.answerWithClaude,
       query,
       history,
+      requestId,
     ),
+  onClaudeAnswerToken: (listener) => {
+    const handleToken = (
+      _event: Electron.IpcRendererEvent,
+      token: IMessageAnswerToken,
+    ) => listener(token);
+    ipcRenderer.on(IPC_CHANNELS.claudeAnswerToken, handleToken);
+    return () =>
+      ipcRenderer.removeListener(IPC_CHANNELS.claudeAnswerToken, handleToken);
+  },
   voteOnMessageSearchResult: (query, chunkId, vote) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.voteOnMessageSearchResult,

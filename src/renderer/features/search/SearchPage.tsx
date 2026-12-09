@@ -5,6 +5,7 @@ import {
   type FormEvent,
 } from 'react';
 import type {
+  IMessageAnswerResult,
   IMessageSearchFeedbackVote,
   IRetrievedMessageChunk,
 } from '../../../shared/contracts/app-api';
@@ -29,6 +30,12 @@ interface MessageChatTurn {
   answer: string;
   chunks: IRetrievedMessageChunk[];
   retrievalQuery: string;
+}
+
+interface StreamingMessageChatTurn {
+  requestId: string;
+  question: string;
+  answer: string;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -68,11 +75,13 @@ export function SearchPage({ demoMode }: { demoMode: boolean }) {
   const [query, setQuery] = useState(savedQuery.query);
   const [queryStorageError, setQueryStorageError] = useState(savedQuery.error);
   const [turns, setTurns] = useState<MessageChatTurn[]>([]);
+  const [streamingTurn, setStreamingTurn] =
+    useState<StreamingMessageChatTurn | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voteError, setVoteError] = useState<string | null>(null);
   const [votingChunkId, setVotingChunkId] = useState<string | null>(null);
-  const questionHistoryRef = useRef<HTMLDivElement>(null);
+  const messageSearchScrollRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -86,11 +95,11 @@ export function SearchPage({ demoMode }: { demoMode: boolean }) {
   }, [query]);
 
   useLayoutEffect(() => {
-    const questionHistory = questionHistoryRef.current;
-    if (questionHistory) {
-      questionHistory.scrollTop = questionHistory.scrollHeight;
+    const messageSearchScroll = messageSearchScrollRef.current;
+    if (messageSearchScroll) {
+      messageSearchScroll.scrollTop = messageSearchScroll.scrollHeight;
     }
-  }, [turns.length]);
+  }, [turns.length, streamingTurn?.answer]);
 
   function updateQuery(nextQuery: string): void {
     setQuery(nextQuery);
@@ -112,18 +121,37 @@ export function SearchPage({ demoMode }: { demoMode: boolean }) {
     setLoading(true);
     setError(null);
     setVoteError(null);
+    let removeTokenListener: (() => void) | undefined;
     try {
-      const result = demoMode
-        ? await new Promise<ReturnType<typeof getDemoAnswer>>((resolve) => {
+      let result: IMessageAnswerResult;
+      if (demoMode) {
+        result = await new Promise<ReturnType<typeof getDemoAnswer>>(
+          (resolve) => {
             window.setTimeout(() => resolve(getDemoAnswer(normalizedQuery)), 1200);
-          })
-        : await window.appBubulia.answerWithClaude(
-            normalizedQuery,
-            turns.slice(-10).flatMap((turn) => [
-              { role: 'user' as const, content: turn.question },
-              { role: 'assistant' as const, content: turn.answer },
-            ]),
+          },
+        );
+      } else {
+        const requestId = crypto.randomUUID();
+        setStreamingTurn({ requestId, question: normalizedQuery, answer: '' });
+        removeTokenListener = window.appBubulia.onClaudeAnswerToken((token) => {
+          if (token.requestId !== requestId) {
+            return;
+          }
+          setStreamingTurn((currentTurn) =>
+            currentTurn?.requestId === requestId
+              ? { ...currentTurn, answer: currentTurn.answer + token.text }
+              : currentTurn,
           );
+        });
+        result = await window.appBubulia.answerWithClaude(
+          normalizedQuery,
+          turns.slice(-10).flatMap((turn) => [
+            { role: 'user' as const, content: turn.question },
+            { role: 'assistant' as const, content: turn.answer },
+          ]),
+          requestId,
+        );
+      }
       setTurns((currentTurns) => [
         ...currentTurns,
         {
@@ -133,10 +161,13 @@ export function SearchPage({ demoMode }: { demoMode: boolean }) {
           retrievalQuery: result.retrievalQuery,
         },
       ]);
+      setStreamingTurn(null);
       updateQuery('');
     } catch (searchError) {
+      setStreamingTurn(null);
       setError(getErrorMessage(searchError));
     } finally {
+      removeTokenListener?.();
       setLoading(false);
     }
   }
@@ -224,130 +255,136 @@ export function SearchPage({ demoMode }: { demoMode: boolean }) {
 
   return (
     <section className="search-page">
-      <div className="feature-mark search-mark">S</div>
-      <p className="eyebrow">MESSAGE SEARCH</p>
-      <div className="search-header">
-        <h2>Find the details you remember.</h2>
-        <p>
-          Ask a question to find relevant messages and get a concise answer
-          grounded in the saved message evidence.
-        </p>
+      <div className="message-search-scroll" ref={messageSearchScrollRef}>
         {turns.length > 0 && (
-          <button
-            className="message-chat-new"
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              setTurns([]);
-              setError(null);
-              setVoteError(null);
-            }}
-          >
-            New chat
-          </button>
+          <div className="message-chat-toolbar">
+            <button
+              className="message-chat-new"
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setTurns([]);
+                setError(null);
+                setVoteError(null);
+              }}
+            >
+              New chat
+            </button>
+          </div>
         )}
-      </div>
-      {!demoMode && evidenceCount > 0 && (
-        <details className="message-evidence">
-          <summary className="message-search-results-heading message-evidence-summary">
-            <h3>Evidence sent to Claude</h3>
-            <span>
-              {evidenceCount} {evidenceCount === 1 ? 'result' : 'results'}
-            </span>
-          </summary>
-          {latestTurn?.chunks.map((chunk) => (
-            <article className="message-search-result" key={chunk.chunkId}>
-              <p>{chunk.text}</p>
+        {!demoMode && evidenceCount > 0 && (
+          <details className="message-evidence">
+            <summary className="message-search-results-heading message-evidence-summary">
+              <h3>Evidence sent to Claude</h3>
               <span>
-                {chunk.contactName ? `From ${chunk.contactName} · ` : ''}
-                {formatMessageDate(chunk.messageDateMs)} · Source{' '}
-                {chunk.sourceId} · Part {chunk.chunkIndex + 1}
+                {evidenceCount} {evidenceCount === 1 ? 'result' : 'results'}
               </span>
-              <div
-                className="message-search-feedback"
-                role="group"
-                aria-label="Rate result relevance"
-              >
-                {FEEDBACK_VOTES.map(({ value, label }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={`message-search-vote${chunk.feedback === value ? ' selected' : ''}`}
-                    aria-pressed={chunk.feedback === value}
-                    disabled={votingChunkId !== null}
-                    onClick={() =>
-                      void voteOnResult(
-                        latestTurn.retrievalQuery,
-                        chunk.chunkId,
-                        value,
-                      )
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </article>
-          ))}
-        </details>
-      )}
-      {turns.length > 0 && (
-        <div className="message-chat-transcript" aria-live="polite">
+            </summary>
+            {latestTurn?.chunks.map((chunk) => (
+              <article className="message-search-result" key={chunk.chunkId}>
+                <p>{chunk.text}</p>
+                <span>
+                  {chunk.contactName ? `From ${chunk.contactName} · ` : ''}
+                  {formatMessageDate(chunk.messageDateMs)} · Source{' '}
+                  {chunk.sourceId} · Part {chunk.chunkIndex + 1}
+                </span>
+                <div
+                  className="message-search-feedback"
+                  role="group"
+                  aria-label="Rate result relevance"
+                >
+                  {FEEDBACK_VOTES.map(({ value, label }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`message-search-vote${chunk.feedback === value ? ' selected' : ''}`}
+                      aria-pressed={chunk.feedback === value}
+                      disabled={votingChunkId !== null}
+                      onClick={() =>
+                        void voteOnResult(
+                          latestTurn.retrievalQuery,
+                          chunk.chunkId,
+                          value,
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </details>
+        )}
+        {(turns.length > 0 || streamingTurn !== null) && (
           <div
-            className="message-chat-question-history"
-            ref={questionHistoryRef}
+            className="message-chat-transcript"
             role="log"
-            aria-label="Previous questions"
+            aria-label="Conversation"
+            aria-live="polite"
           >
             {turns.map((turn, turnIndex) => (
-              <div
-                className="message-chat-user"
+              <article
+                className="message-chat-turn"
                 key={`${turnIndex}-${turn.question}`}
               >
-                <span>You</span>
-                <p>{turn.question}</p>
-              </div>
-            ))}
-          </div>
-          {messageSearchForm}
-          {latestTurn && (
-            <>
-              <article className="message-answer">
-                <p className="eyebrow">ANSWER · CLAUDE HAIKU 5.5</p>
-                <MarkdownAnswer content={latestTurn.answer} />
+                <div className="message-chat-user">
+                  <span>You</span>
+                  <p>{turn.question}</p>
+                </div>
+                <article className="message-answer">
+                  <p className="eyebrow">ANSWER · CLAUDE HAIKU 5.5</p>
+                  <MarkdownAnswer content={turn.answer} />
+                </article>
+                {turn.chunks.length === 0 && (
+                  <p className="message-search-empty">
+                    No matching messages found. Read messages from the iMessage
+                    screen to add them to your local index.
+                  </p>
+                )}
               </article>
-              {latestTurn.chunks.length === 0 && (
-                <p className="message-search-empty">
-                  No matching messages found. Read messages from the iMessage
-                  screen to add them to your local index.
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {turns.length === 0 && messageSearchForm}
+            ))}
+            {streamingTurn && (
+              <article className="message-chat-turn">
+                <div className="message-chat-user">
+                  <span>You</span>
+                  <p>{streamingTurn.question}</p>
+                </div>
+                <article className="message-answer message-answer-streaming">
+                  <p className="eyebrow">ANSWER · CLAUDE HAIKU 5.5</p>
+                  {streamingTurn.answer ? (
+                    <MarkdownAnswer content={streamingTurn.answer} />
+                  ) : (
+                    <p className="message-answer-waiting">Thinking…</p>
+                  )}
+                </article>
+              </article>
+            )}
+          </div>
+        )}
 
-      {queryStorageError && (
-        <div className="message-result-error" role="alert">
-          <strong>Question won’t persist after restart</strong>
-          <p>{queryStorageError}</p>
-        </div>
-      )}
+        {queryStorageError && (
+          <div className="message-result-error" role="alert">
+            <strong>Question won’t persist after restart</strong>
+            <p>{queryStorageError}</p>
+          </div>
+        )}
 
-      {error && (
-        <div className="message-result-error" role="alert">
-          <strong>Could not answer</strong>
-          <p>{error}</p>
-        </div>
-      )}
+        {error && (
+          <div className="message-result-error" role="alert">
+            <strong>Could not answer</strong>
+            <p>{error}</p>
+          </div>
+        )}
 
-      {voteError && (
-        <div className="message-result-error" role="alert">
-          <strong>Could not save feedback</strong>
-          <p>{voteError}</p>
-        </div>
-      )}
+        {voteError && (
+          <div className="message-result-error" role="alert">
+            <strong>Could not save feedback</strong>
+            <p>{voteError}</p>
+          </div>
+        )}
+      </div>
+      <div className="message-search-dock">{messageSearchForm}</div>
     </section>
   );
 }
