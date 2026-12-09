@@ -6,7 +6,11 @@ import {
   type SQLInputValue,
   type SQLOutputValue,
 } from 'node:sqlite';
-import type { IMessagePreview, IMessageReadResult } from '../../shared/contracts/app-api';
+import type {
+  IMessagePreview,
+  IMessageReadRange,
+  IMessageReadResult,
+} from '../../shared/contracts/app-api';
 import {
   normalizeContactIdentifier,
   readContactNames,
@@ -14,6 +18,32 @@ import {
 
 const APPLE_EPOCH_UNIX_SECONDS = 978_307_200;
 const APPLE_EPOCH_UNIX_MILLISECONDS = APPLE_EPOCH_UNIX_SECONDS * 1000;
+const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+const READ_RANGE_MILLISECONDS: Record<IMessageReadRange, number> = {
+  'past-24-hours': DAY_IN_MILLISECONDS,
+  'past-week': 7 * DAY_IN_MILLISECONDS,
+  'past-month': 30 * DAY_IN_MILLISECONDS,
+};
+
+export function getIMessageReadCutoffs(
+  range: IMessageReadRange,
+  now = Date.now(),
+): {
+  cutoffAppleMilliseconds: number;
+  cutoffAppleSeconds: number;
+  cutoffAppleNanoseconds: bigint;
+} {
+  const cutoffAppleMilliseconds =
+    now -
+    READ_RANGE_MILLISECONDS[range] -
+    APPLE_EPOCH_UNIX_MILLISECONDS;
+  return {
+    cutoffAppleMilliseconds,
+    cutoffAppleSeconds: Math.ceil(cutoffAppleMilliseconds / 1000),
+    cutoffAppleNanoseconds: BigInt(cutoffAppleMilliseconds) * 1_000_000n,
+  };
+}
 
 export function appleDateToUnixMilliseconds(
   date: number | bigint | null,
@@ -177,20 +207,27 @@ async function readMessages(
   }
 }
 
-export async function readMessagesFromPast24Hours(
+export async function readMessagesFromRange(
+  range: IMessageReadRange,
   now = Date.now(),
 ): Promise<IMessageReadResult> {
-  const cutoffAppleMilliseconds =
-    now - 24 * 60 * 60 * 1000 - APPLE_EPOCH_UNIX_MILLISECONDS;
-  const cutoffAppleSeconds = Math.ceil(cutoffAppleMilliseconds / 1000);
-  const cutoffAppleNanoseconds = BigInt(cutoffAppleMilliseconds) * 1_000_000n;
+  const {
+    cutoffAppleSeconds,
+    cutoffAppleNanoseconds,
+  } = getIMessageReadCutoffs(range, now);
   const sql = [
     MESSAGE_SELECT,
     'WHERE (m.date > 10000000000 AND m.date >= ?)',
     'OR (m.date <= 10000000000 AND m.date >= ?)',
     'ORDER BY CASE WHEN m.date > 10000000000',
-    'THEN m.date / 1000000.0 ELSE m.date * 1000.0 END ASC;',
+    'THEN m.date / 1000000.0 ELSE m.date * 1000.0 END DESC;',
   ].join(' ');
 
   return readMessages(sql, [cutoffAppleNanoseconds, cutoffAppleSeconds]);
+}
+
+export async function readMessagesFromPast24Hours(
+  now = Date.now(),
+): Promise<IMessageReadResult> {
+  return readMessagesFromRange('past-24-hours', now);
 }

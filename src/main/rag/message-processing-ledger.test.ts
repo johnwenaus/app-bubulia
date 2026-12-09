@@ -56,8 +56,27 @@ describe('MessageProcessingLedger', () => {
     if (originalHash === undefined) {
       throw new Error('Expected the new message to have a content hash.');
     }
+    const originalChunk = ledger.getMessageChunks(message.sourceId)[0];
+    if (originalChunk === undefined) {
+      throw new Error('Expected the new message to have a chunk.');
+    }
+    expect(
+      ledger.storeMessageChunkEmbeddings(
+        message.sourceId,
+        originalHash,
+        [
+          {
+            chunkId: originalChunk.chunkId,
+            sourceId: message.sourceId,
+            contentHash: originalHash,
+            vector: [0.1, 0.2],
+          },
+        ],
+        150,
+      ),
+    ).toBe(true);
 
-    expect(ledger.markProcessed(message.sourceId, originalHash)).toBe(false);
+    expect(ledger.getRecord(message.sourceId)?.embeddedAtMs).toBe(150);
     const updatedMessage = createMessage('Dinner at 7?');
     ledger.recordAndChunkMessages(
       [updatedMessage],
@@ -70,7 +89,9 @@ describe('MessageProcessingLedger', () => {
       lastSeenAtMs: 200,
       chunkedAtMs: 200,
       processedAtMs: null,
+      embeddedAtMs: null,
     });
+    expect(ledger.getMessageChunkEmbeddings(message.sourceId)).toEqual([]);
     expect(ledger.getMessageChunks(message.sourceId)).toMatchObject([
       { text: 'Dinner at 7?' },
     ]);

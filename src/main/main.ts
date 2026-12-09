@@ -5,6 +5,8 @@ import { readMessagesFromPast24Hours } from './messages/imessage-reader';
 import { startIMessageScheduler } from './messages/imessage-scheduler';
 import { RagIngestionService } from './rag/rag-ingestion';
 import { MessageProcessingLedger } from './rag/message-processing-ledger';
+import { createLocalMessageEmbedder } from './rag/message-embedder';
+import { createLanceDbMessageStore } from './rag/lancedb-message-store';
 import { createMainWindow } from './windows/create-main-window';
 
 function openMainWindow(): void {
@@ -13,11 +15,18 @@ function openMainWindow(): void {
 
 void app
   .whenReady()
-  .then(() => {
+  .then(async () => {
     const ledger = new MessageProcessingLedger(
       join(app.getPath('userData'), 'message-processing.sqlite'),
     );
-    const ragIngestion = new RagIngestionService(ledger);
+    const vectorStore = await createLanceDbMessageStore(
+      join(app.getPath('userData'), 'lancedb'),
+    );
+    const ragIngestion = new RagIngestionService(
+      ledger,
+      createLocalMessageEmbedder(join(app.getPath('userData'), 'models')),
+      vectorStore,
+    );
     registerIpcHandlers(ragIngestion);
     openMainWindow();
     const stopIMessageScheduler = startIMessageScheduler(() =>
@@ -26,6 +35,7 @@ void app
     app.once('before-quit', () => {
       stopIMessageScheduler();
       ledger.close();
+      vectorStore.close?.();
     });
 
     app.on('activate', () => {

@@ -27,6 +27,19 @@ export interface MessageChunkRecord {
   createdAtMs: number;
 }
 
+export interface MessageChunkEmbedding {
+  chunkId: string;
+  sourceId: string;
+  contentHash: string;
+  vector: number[];
+}
+
+export interface MessageChunkEmbeddingRecord extends MessageChunkEmbedding {
+  chunkIndex: number;
+  text: string;
+  createdAtMs: number;
+}
+
 function toProcessingRecord(
   row: Record<string, SQLOutputValue> | undefined,
 ): MessageProcessingRecord | undefined {
@@ -87,6 +100,44 @@ function toMessageChunkRecord(
   };
 }
 
+function toMessageChunkEmbeddingRecord(
+  row: Record<string, SQLOutputValue>,
+): MessageChunkEmbeddingRecord {
+  if (
+    typeof row.chunkId !== 'string' ||
+    typeof row.sourceId !== 'string' ||
+    typeof row.chunkIndex !== 'number' ||
+    typeof row.contentHash !== 'string' ||
+    typeof row.text !== 'string' ||
+    typeof row.embeddingJson !== 'string' ||
+    typeof row.dimensions !== 'number' ||
+    typeof row.createdAtMs !== 'number'
+  ) {
+    throw new Error('Unexpected row format in the message embeddings table.');
+  }
+
+  const parsed: unknown = JSON.parse(row.embeddingJson);
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length !== row.dimensions ||
+    !parsed.every(
+      (value) => typeof value === 'number' && Number.isFinite(value),
+    )
+  ) {
+    throw new Error('Unexpected embedding format in the message ledger.');
+  }
+
+  return {
+    chunkId: row.chunkId,
+    sourceId: row.sourceId,
+    chunkIndex: row.chunkIndex,
+    contentHash: row.contentHash,
+    text: row.text,
+    vector: parsed,
+    createdAtMs: row.createdAtMs,
+  };
+}
+
 function getMessageContentHash(message: IMessagePreview): string {
   const fingerprint = JSON.stringify([
     message.text,
@@ -134,6 +185,12 @@ export class MessageProcessingLedger {
       );
       CREATE INDEX IF NOT EXISTS message_chunks_source_id_idx
         ON message_chunks(source_id);
+      CREATE TABLE IF NOT EXISTS message_chunk_embeddings (
+        chunk_id TEXT PRIMARY KEY NOT NULL,
+        embedding_json TEXT NOT NULL,
+        dimensions INTEGER NOT NULL CHECK (dimensions > 0),
+        created_at_ms INTEGER NOT NULL
+      );
     `);
 
     this.ensureColumn('chunked_at_ms');
@@ -172,6 +229,12 @@ export class MessageProcessingLedger {
     `);
     const deleteChunksStatement = this.database.prepare(`
       DELETE FROM message_chunks WHERE source_id = ?;
+    `);
+    const deleteEmbeddingsStatement = this.database.prepare(`
+      DELETE FROM message_chunk_embeddings
+      WHERE chunk_id IN (
+        SELECT chunk_id FROM message_chunks WHERE source_id = ?
+      );
     `);
     const statement = this.database.prepare(`
       INSERT INTO message_processing_ledger (
@@ -218,6 +281,7 @@ export class MessageProcessingLedger {
       const existingHash = existingHashStatement.get(message.sourceId)
         ?.content_hash;
       if (typeof existingHash === 'string' && existingHash !== contentHash) {
+        deleteEmbeddingsStatement.run(message.sourceId);
         deleteChunksStatement.run(message.sourceId);
       }
       statement.run(
@@ -321,6 +385,171 @@ export class MessageProcessingLedger {
       .map(toMessageChunkRecord);
   }
 
+  getUnembeddedMessageChunks(): MessageChunkRecord[] {
+    return this.database
+      .prepare(`
+        SELECT
+          c.chunk_id AS chunkId,
+          c.source_id AS sourceId,
+          c.chunk_index AS chunkIndex,
+          c.content_hash AS contentHash,
+          c.text,
+          c.created_at_ms AS createdAtMs
+        FROM message_chunks c
+        JOIN message_processing_ledger l ON l.source_id = c.source_id
+        LEFT JOIN message_chunk_embeddings e ON e.chunk_id = c.chunk_id
+        WHERE l.status = 'pending'
+          AND l.chunked_at_ms IS NOT NULL
+          AND l.content_hash = c.content_hash
+          AND e.chunk_id IS NULL
+        ORDER BY l.message_date_ms ASC, c.chunk_index ASC;
+      `)
+      .all()
+      .map(toMessageChunkRecord);
+  }
+
+  getMessageChunkEmbeddings(
+    sourceId: string,
+  ): MessageChunkEmbeddingRecord[] {
+    return this.database
+      .prepare(`
+        SELECT
+          c.chunk_id AS chunkId,
+          c.source_id AS sourceId,
+          c.chunk_index AS chunkIndex,
+          c.content_hash AS contentHash,
+          c.text,
+          e.embedding_json AS embeddingJson,
+          e.dimensions,
+          e.created_at_ms AS createdAtMs
+        FROM message_chunks c
+        JOIN message_chunk_embeddings e ON e.chunk_id = c.chunk_id
+        WHERE c.source_id = ?
+        ORDER BY c.chunk_index ASC;
+      `)
+      .all(sourceId)
+      .map(toMessageChunkEmbeddingRecord);
+  }
+
+  getUnstoredMessageChunkEmbeddings(): MessageChunkEmbeddingRecord[] {
+    return this.database
+      .prepare(`
+        SELECT
+          c.chunk_id AS chunkId,
+          c.source_id AS sourceId,
+          c.chunk_index AS chunkIndex,
+          c.content_hash AS contentHash,
+          c.text,
+          e.embedding_json AS embeddingJson,
+          e.dimensions,
+          e.created_at_ms AS createdAtMs
+        FROM message_chunks c
+        JOIN message_processing_ledger l ON l.source_id = c.source_id
+        JOIN message_chunk_embeddings e ON e.chunk_id = c.chunk_id
+        WHERE l.status = 'pending'
+          AND l.embedded_at_ms IS NOT NULL
+          AND l.vector_stored_at_ms IS NULL
+          AND l.content_hash = c.content_hash
+        ORDER BY l.message_date_ms ASC, c.chunk_index ASC;
+      `)
+      .all()
+      .map(toMessageChunkEmbeddingRecord);
+  }
+
+  storeMessageChunkEmbeddings(
+    sourceId: string,
+    expectedContentHash: string,
+    embeddings: MessageChunkEmbedding[],
+    embeddedAtMs = Date.now(),
+  ): boolean {
+    if (embeddings.length === 0) {
+      throw new Error('Cannot store an empty set of message embeddings.');
+    }
+
+    const dimensions = embeddings[0]?.vector.length;
+    if (
+      dimensions === undefined ||
+      dimensions === 0 ||
+      embeddings.some(
+        (embedding) =>
+          embedding.sourceId !== sourceId ||
+          embedding.contentHash !== expectedContentHash ||
+          embedding.vector.length !== dimensions ||
+          !embedding.vector.every(Number.isFinite),
+      )
+    ) {
+      throw new Error('Message embeddings have an invalid shape or value.');
+    }
+
+    let stored = false;
+    this.inTransaction(() => {
+      const record = this.getRecord(sourceId);
+      if (
+        !record ||
+        record.status !== 'pending' ||
+        record.contentHash !== expectedContentHash ||
+        record.chunkedAtMs === null
+      ) {
+        return;
+      }
+
+      const chunks = this.getMessageChunks(sourceId);
+      const embeddingsByChunkId = new Map(
+        embeddings.map((embedding) => [embedding.chunkId, embedding]),
+      );
+      if (
+        embeddingsByChunkId.size !== embeddings.length ||
+        chunks.length !== embeddings.length ||
+        chunks.some(
+          (chunk) =>
+            chunk.contentHash !== expectedContentHash ||
+            !embeddingsByChunkId.has(chunk.chunkId),
+        )
+      ) {
+        throw new Error(
+          `Embeddings do not match all current chunks for message ${sourceId}.`,
+        );
+      }
+
+      const insertEmbeddingStatement = this.database.prepare(`
+        INSERT INTO message_chunk_embeddings (
+          chunk_id, embedding_json, dimensions, created_at_ms
+        ) VALUES (?, ?, ?, ?)
+        ON CONFLICT(chunk_id) DO UPDATE SET
+          embedding_json = excluded.embedding_json,
+          dimensions = excluded.dimensions,
+          created_at_ms = excluded.created_at_ms;
+      `);
+      for (const embedding of embeddings) {
+        insertEmbeddingStatement.run(
+          embedding.chunkId,
+          JSON.stringify(embedding.vector),
+          dimensions,
+          embeddedAtMs,
+        );
+      }
+
+      this.database
+        .prepare(`
+          UPDATE message_processing_ledger
+          SET embedded_at_ms = COALESCE(embedded_at_ms, ?)
+          WHERE source_id = ? AND content_hash = ? AND status = 'pending'
+            AND chunked_at_ms IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM message_chunks c
+              LEFT JOIN message_chunk_embeddings e ON e.chunk_id = c.chunk_id
+              WHERE c.source_id = message_processing_ledger.source_id
+                AND c.content_hash = message_processing_ledger.content_hash
+                AND e.chunk_id IS NULL
+            );
+        `)
+        .run(embeddedAtMs, sourceId, expectedContentHash);
+      stored = true;
+    });
+    return stored;
+  }
+
   getPendingSourceIds(): string[] {
     return this.database
       .prepare(
@@ -350,6 +579,60 @@ export class MessageProcessingLedger {
       `)
       .run(Date.now(), sourceId, expectedContentHash);
     return Number(result.changes) === 1;
+  }
+
+  markMessageVectorStoreComplete(
+    sourceId: string,
+    expectedContentHash: string,
+    expectedChunkIds: string[],
+    storedAtMs = Date.now(),
+  ): boolean {
+    if (expectedChunkIds.length === 0) {
+      throw new Error('Cannot complete storage for an empty message.');
+    }
+
+    let completed = false;
+    this.inTransaction(() => {
+      const record = this.getRecord(sourceId);
+      if (
+        !record ||
+        record.status !== 'pending' ||
+        record.contentHash !== expectedContentHash ||
+        record.embeddedAtMs === null
+      ) {
+        return;
+      }
+
+      const chunks = this.getMessageChunks(sourceId);
+      const embeddings = this.getMessageChunkEmbeddings(sourceId);
+      const expectedIds = new Set(expectedChunkIds);
+      if (
+        expectedIds.size !== expectedChunkIds.length ||
+        chunks.length !== expectedIds.size ||
+        embeddings.length !== expectedIds.size ||
+        chunks.some(
+          (chunk) =>
+            chunk.contentHash !== expectedContentHash ||
+            !expectedIds.has(chunk.chunkId),
+        ) ||
+        embeddings.some((embedding) => !expectedIds.has(embedding.chunkId))
+      ) {
+        throw new Error(
+          `Stored chunks do not match all current chunks for message ${sourceId}.`,
+        );
+      }
+
+      const result = this.database
+        .prepare(`
+          UPDATE message_processing_ledger
+          SET vector_stored_at_ms = ?, status = 'processed', processed_at_ms = ?
+          WHERE source_id = ? AND content_hash = ? AND status = 'pending'
+            AND embedded_at_ms IS NOT NULL;
+        `)
+        .run(storedAtMs, storedAtMs, sourceId, expectedContentHash);
+      completed = Number(result.changes) === 1;
+    });
+    return completed;
   }
 
   getRecord(sourceId: string): MessageProcessingRecord | undefined {

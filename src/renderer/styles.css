@@ -502,22 +502,64 @@ body {
   line-height: 1.7;
 }
 
-.messages-read-button {
+.messages-controls {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
   margin-top: 8px;
+}
+
+.messages-read-button,
+.messages-range-select {
+  min-height: 38px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.messages-read-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   padding: 10px 14px;
   border: 0;
-  border-radius: 9px;
   background: var(--green);
   color: #fff;
   cursor: pointer;
-  font-size: 12px;
   font-weight: 650;
 }
 
-.messages-read-button:disabled {
+.messages-loading-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgb(255 255 255 / 45%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: messages-spin 0.7s linear infinite;
+}
+
+@keyframes messages-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.messages-read-button:disabled,
+.messages-range-select:disabled {
   cursor: wait;
   opacity: 0.65;
+}
+
+.messages-range-select {
+  min-width: 142px;
+  padding: 0 30px 0 11px;
+  border: 1px solid var(--line);
+  background-color: #fff;
+  color: var(--ink);
+  cursor: pointer;
 }
 
 .message-preview-list {

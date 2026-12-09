@@ -34,6 +34,21 @@ describe('groupMessagesByConversation', () => {
     });
   });
 
+  it('orders messages newest first by timestamp', () => {
+    const oldest = {
+      ...message(1, true, null),
+      appleDate: 1_000,
+    };
+    const newest = {
+      ...message(2, false, 'margaret@example.com'),
+      appleDate: 2_000,
+    };
+
+    const groups = groupMessagesByConversation([oldest, newest]);
+
+    expect(groups[0]?.messages.map(({ id }) => id)).toEqual([2, 1]);
+  });
+
   it('keeps different conversations in separate groups', () => {
     const otherConversation = {
       ...message(3, false, 'olga@example.com'),

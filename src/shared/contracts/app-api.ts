@@ -1,6 +1,18 @@
+export const IMESSAGE_READ_RANGES = [
+  'past-24-hours',
+  'past-week',
+  'past-month',
+] as const;
+
+export type IMessageReadRange = (typeof IMESSAGE_READ_RANGES)[number];
+
+export function isIMessageReadRange(value: unknown): value is IMessageReadRange {
+  return IMESSAGE_READ_RANGES.some((range) => range === value);
+}
+
 export interface AppApi {
   getAppVersion: () => Promise<string>;
-  readPast24HoursMessages: () => Promise<IMessageReadResult>;
+  readMessages: (range: IMessageReadRange) => Promise<IMessageReadResult>;
 }
 
 export interface IMessagePreview {

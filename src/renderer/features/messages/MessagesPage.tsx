@@ -1,7 +1,18 @@
 import { useState } from 'react';
-import type { IMessageReadResult } from '../../../shared/contracts/app-api';
+import {
+  IMESSAGE_READ_RANGES,
+  isIMessageReadRange,
+  type IMessageReadRange,
+  type IMessageReadResult,
+} from '../../../shared/contracts/app-api';
 import { groupMessagesByConversation } from './message-groups';
 import { formatMessageRoute } from './message-route';
+
+const READ_RANGE_LABELS: Record<IMessageReadRange, string> = {
+  'past-24-hours': 'past 24 hours',
+  'past-week': 'past week',
+  'past-month': 'past month',
+};
 
 interface MessagesPageProps {
   result: IMessageReadResult | null;
@@ -21,11 +32,13 @@ function formatMessageDate(unixMilliseconds: number | null): string {
 
 export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
   const [loading, setLoading] = useState(false);
+  const [readRange, setReadRange] =
+    useState<IMessageReadRange>('past-24-hours');
 
   async function readMessages(): Promise<void> {
     setLoading(true);
     try {
-      onResultChange(await window.appBubulia.readPast24HoursMessages());
+      onResultChange(await window.appBubulia.readMessages(readRange));
     } catch (error) {
       onResultChange({
         status: 'unavailable',
@@ -45,19 +58,42 @@ export function MessagesPage({ result, onResultChange }: MessagesPageProps) {
         <div>
           <h2>Read a private iMessage preview.</h2>
           <p>
-            Reads all available local messages from the past 24 hours and saves
-            unchunked messages as local text chunks. The source Messages
-            database is never modified.
+            Reads available local messages from the {READ_RANGE_LABELS[readRange]}
+            and saves unchunked messages as local text chunks. The source
+            Messages database is never modified.
           </p>
         </div>
-        <button
-          className="messages-read-button"
-          type="button"
-          onClick={() => void readMessages()}
-          disabled={loading}
-        >
-          {loading ? 'Reading...' : 'Read past 24 hours'}
-        </button>
+        <div className="messages-controls">
+          <button
+            className="messages-read-button"
+            type="button"
+            onClick={() => void readMessages()}
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading && (
+              <span className="messages-loading-spinner" aria-hidden="true" />
+            )}
+            {loading ? `Reading ${READ_RANGE_LABELS[readRange]}...` : 'Read'}
+          </button>
+          <select
+            aria-label="Message time range"
+            className="messages-range-select"
+            value={readRange}
+            onChange={(event) => {
+              if (isIMessageReadRange(event.target.value)) {
+                setReadRange(event.target.value);
+              }
+            }}
+            disabled={loading}
+          >
+            {IMESSAGE_READ_RANGES.map((range) => (
+              <option key={range} value={range}>
+                {READ_RANGE_LABELS[range]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {result?.status === 'connected' && (

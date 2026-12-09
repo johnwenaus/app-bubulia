@@ -1,1 +1,6 @@
+allowBuilds:
+  onnxruntime-node: true
+  protobufjs: true
+minimumReleaseAgeExclude:
+  - lucide-react@1.89.0
 nodeLinker: hoisted

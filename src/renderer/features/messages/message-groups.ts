@@ -11,6 +11,25 @@ function nonEmpty(value: string | null): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+function getMessageTimestamp(message: IMessagePreview): number {
+  return message.appleDate ?? message.id;
+}
+
+function newestFirst(
+  first: IMessagePreview,
+  second: IMessagePreview,
+): number {
+  return getMessageTimestamp(second) - getMessageTimestamp(first);
+}
+
+function newestGroupFirst(first: MessageGroup, second: MessageGroup): number {
+  const firstMessage = first.messages[0];
+  const secondMessage = second.messages[0];
+  if (!firstMessage) return 1;
+  if (!secondMessage) return -1;
+  return newestFirst(firstMessage, secondMessage);
+}
+
 export function groupMessagesByConversation(
   messages: IMessagePreview[],
 ): MessageGroup[] {
@@ -43,8 +62,11 @@ export function groupMessagesByConversation(
     group.messages.push(message);
   }
 
-  return [...groups.values()].map((group) => ({
-    ...group,
-    label: group.label || 'Unknown participant',
-  }));
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      label: group.label || 'Unknown participant',
+      messages: [...group.messages].sort(newestFirst),
+    }))
+    .sort(newestGroupFirst);
 }
