@@ -14,6 +14,12 @@
 ## Goal
 Build a local Mac app that acts as a personal assistant. Store app data locally and request only the system permissions needed.
 
+## Design considerations
+- **Local-first, idempotent ingestion:** Messages stay read-only at source. A SHA-256 processing ledger tracks chunking, local embeddings, and vector storage; stable chunk IDs make retries safe, while content changes trigger reprocessing.
+- **Privacy boundaries are explicit:** The Claude key stays in encrypted main-process storage; the UI discloses which context and excerpts are sent to Anthropic.
+- **Evidence-grounded retrieval:** Local keyword and vector search combine with metadata filters and reciprocal-rank fusion; Claude cites source IDs, and no-match queries stay local.
+- **Honest scope:** The app distinguishes implemented message search from planned calendar integration.
+
 ## Tech stack
 - **App & build**
   - Build with **Electron** + **TypeScript**.
