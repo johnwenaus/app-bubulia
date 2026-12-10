@@ -11,6 +11,9 @@
 | Validation | Zod |
 | Testing | Vitest |
 
+
+$\color{red}{\textsf{lorem ipsum}}$
+
 ## Goal
 Build a local Mac app that acts as a personal assistant. Store app data locally and request only the system permissions needed.
 
