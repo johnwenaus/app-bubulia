@@ -1,16 +1,5 @@
 # App Bubulia
 
-| Area | Technology |
-| --- | --- |
-| App | Electron, Electron Forge |
-| Language | TypeScript |
-| UI | React, shadcn/ui, Tailwind CSS |
-| Local database | SQLite |
-| RAG | Hugging Face Transformers, all-MiniLM-L6-v2, LanceDB |
-| AI API | Claude (Anthropic) |
-| Validation | Zod |
-| Testing | Vitest |
-
 ## Goal
 Build a local Mac app that acts as a personal assistant. Store app data locally and request only the system permissions needed.
 
@@ -22,30 +11,30 @@ Build a local Mac app that acts as a personal assistant. Store app data locally 
 
 ## Tech stack
 - **App & build**
-  - Build with **Electron** + **TypeScript**.
-  - Use **Electron Forge** to scaffold, build, and package.
+  - Build with $\color{red}{\textsf{Electron}}$ + $\color{red}{\textsf{TypeScript}}$.
+  - Use $\color{red}{\textsf{Electron Forge}}$ to scaffold, build, and package.
 - **Data**
-  - Use **SQLite** to read macOS iMessage chat data from `~/Library/Messages/chat.db`.
+  - Use  $\color{red}{\textsf{SQLite}}$ to read macOS iMessage chat data from `~/Library/Messages/chat.db`.
   - Keep an app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`. On macOS, `userData` resolves under `~/Library/Application Support/` for the app. Do not use or modify the source Messages database for app-owned state.
   - New messages are recorded as `pending`. If a message's fingerprint changes, reset it to `pending`; mark it `processed` only after downstream processing succeeds.
 - **Permission needed:** macOS blocks access to the iMessage database until the app is granted **Full Disk Access**.
 - **UI**
-  - Use **React**.
-  - Use **shadcn/ui** with **Tailwind CSS** for customizable, non-native macOS controls.
+  - Use $\color{red}{\textsf{React}}$
+  - Use $\color{red}{\textsf{shadcn/ui}}$ with $\color{red}{\textsf{Tailwind CSS}}$ for customizable, non-native macOS controls.
 - **AI**
-  - Use **Vercel AI SDK** with **@ai-sdk/anthropic** to call Claude.
+  - Use $\color{red}{\textsf{Vercel AI SDK}}$ with $\color{red}{\textsf{@ai-sdk/anthropic}}$ to call Claude.
   - Keep the API key out of the renderer and store it securely in
     `claude-api-key.enc` under Electron's `app.getPath('userData')` directory
     using Electron secure storage. When secure storage is unavailable, saving
     and answering must fail explicitly rather than storing the key insecurely.
   - Before submission, disclose that prompts, recent chat context, and relevant message content are sent to Anthropic.
-  - **RAG (retrieval-augmented generation)**
-    - **Chunk storage**: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
-    - **Embeddings**: Use **@huggingface/transformers** with **Xenova/all-MiniLM-L6-v2** to generate normalized 384-dimensional vectors locally in the Electron main process.
-    - **Vector database**: Use **LanceDB** (`@lancedb/lancedb`) for local semantic chunk storage under `join(app.getPath('userData'), 'lancedb')`.
+  - $\color{red}{\textsf{RAG}}$ (retrieval-augmented generation)**
+    - $\color{red}{\textsf{Chunk storage}}$: Store chunk text and its embeddings in the app-owned SQLite processing ledger at `join(app.getPath('userData'), 'message-processing.sqlite')`.
+    - $\color{red}{\textsf{Embeddings}}$: Use $\color{red}{\textsf{@huggingface/transformers}}$ with $\color{red}{\textsf{Xenova/all-MiniLM-L6-v2}}$ to generate normalized 384-dimensional vectors locally in the Electron main process.
+    - $\color{red}{\textsf{Vector database}}$: Use $\color{red}{\textsf{LanceDB}}$ (`@lancedb/lancedb`) for local semantic chunk storage under `join(app.getPath('userData'), 'lancedb')`.
 - **Validation & testing**
-  - Use **Zod** to validate extracted event data.
-  - Use **Vitest** for unit tests.
+  - Use $\color{red}{\textsf{Zod}}$ to validate extracted event data.
+  - Use $\color{red}{\textsf{Vitest}}$ for unit tests.
 
 ## First feature
 Read all iMessages from the rolling past 24 hours on app startup and every hour while the app is running. When manually requested from the iMessage screen, allow the user to select the rolling past 24 hours, past week, or past month (30 days). Reads skip messages already processed. Message retrieval and evidence-grounded answer generation are implemented; later, identify family schedule changes and update the family calendar. Make monitoring frequency and calendar access clear to the user.
